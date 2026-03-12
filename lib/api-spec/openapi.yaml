@@ -1,22 +1,30 @@
 openapi: 3.1.0
 info:
-  # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: Trading Analytics Platform API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: markets
+    description: Market data and assets
+  - name: signals
+    description: AI signal generation
+  - name: dashboard
+    description: Dashboard configuration
+  - name: backtest
+    description: Backtesting tools
+  - name: performance
+    description: Performance metrics
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,6 +32,214 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /markets:
+    get:
+      operationId: getMarkets
+      tags: [markets]
+      summary: Get list of tracked markets/assets
+      responses:
+        "200":
+          description: List of assets
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Asset"
+
+  /markets/{symbol}/price:
+    get:
+      operationId: getAssetPrice
+      tags: [markets]
+      summary: Get current price and 24h stats for an asset
+      parameters:
+        - name: symbol
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Price data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PriceData"
+
+  /markets/{symbol}/history:
+    get:
+      operationId: getAssetHistory
+      tags: [markets]
+      summary: Get OHLCV history for an asset
+      parameters:
+        - name: symbol
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: interval
+          in: query
+          schema:
+            type: string
+            enum: [1h, 4h, 1d, 1w]
+            default: 1d
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 90
+      responses:
+        "200":
+          description: OHLCV candles
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Candle"
+
+  /signals:
+    get:
+      operationId: getSignals
+      tags: [signals]
+      summary: Get AI-generated trading signals
+      parameters:
+        - name: asset_class
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        "200":
+          description: List of signals
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Signal"
+
+  /signals/{id}:
+    get:
+      operationId: getSignal
+      tags: [signals]
+      summary: Get a specific signal
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Signal detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Signal"
+
+  /dashboard:
+    get:
+      operationId: getDashboard
+      tags: [dashboard]
+      summary: Get user dashboard configuration
+      responses:
+        "200":
+          description: Dashboard config
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Dashboard"
+    put:
+      operationId: updateDashboard
+      tags: [dashboard]
+      summary: Update dashboard configuration
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DashboardUpdate"
+      responses:
+        "200":
+          description: Updated dashboard
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Dashboard"
+
+  /backtest:
+    post:
+      operationId: runBacktest
+      tags: [backtest]
+      summary: Run a backtest for a strategy
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BacktestRequest"
+      responses:
+        "200":
+          description: Backtest results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BacktestResult"
+    get:
+      operationId: getBacktests
+      tags: [backtest]
+      summary: Get list of saved backtests
+      responses:
+        "200":
+          description: Backtest list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BacktestResult"
+
+  /performance:
+    get:
+      operationId: getPerformance
+      tags: [performance]
+      summary: Get portfolio performance metrics
+      responses:
+        "200":
+          description: Performance data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PerformanceMetrics"
+
+  /performance/portfolio:
+    get:
+      operationId: getPortfolioHistory
+      tags: [performance]
+      summary: Get portfolio value history
+      parameters:
+        - name: period
+          in: query
+          schema:
+            type: string
+            enum: [1w, 1m, 3m, 6m, 1y]
+            default: 1m
+      responses:
+        "200":
+          description: Portfolio history
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PortfolioPoint"
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +250,296 @@ components:
       required:
         - status
 
+    Asset:
+      type: object
+      properties:
+        id:
+          type: integer
+        symbol:
+          type: string
+        name:
+          type: string
+        asset_class:
+          type: string
+          enum: [stocks, crypto, forex, commodities]
+        is_watched:
+          type: boolean
+      required:
+        - id
+        - symbol
+        - name
+        - asset_class
+        - is_watched
+
+    PriceData:
+      type: object
+      properties:
+        symbol:
+          type: string
+        price:
+          type: number
+        change_24h:
+          type: number
+        change_pct_24h:
+          type: number
+        volume_24h:
+          type: number
+        high_24h:
+          type: number
+        low_24h:
+          type: number
+        market_cap:
+          type: number
+        updated_at:
+          type: string
+      required:
+        - symbol
+        - price
+        - change_24h
+        - change_pct_24h
+        - volume_24h
+        - high_24h
+        - low_24h
+        - updated_at
+
+    Candle:
+      type: object
+      properties:
+        timestamp:
+          type: string
+        open:
+          type: number
+        high:
+          type: number
+        low:
+          type: number
+        close:
+          type: number
+        volume:
+          type: number
+      required:
+        - timestamp
+        - open
+        - high
+        - low
+        - close
+        - volume
+
+    Signal:
+      type: object
+      properties:
+        id:
+          type: integer
+        symbol:
+          type: string
+        asset_class:
+          type: string
+        signal_type:
+          type: string
+          enum: [buy, sell, hold, alert]
+        strength:
+          type: string
+          enum: [strong, moderate, weak]
+        pattern:
+          type: string
+        description:
+          type: string
+        price_at_signal:
+          type: number
+        target_price:
+          type: number
+        stop_loss:
+          type: number
+        confidence:
+          type: number
+        created_at:
+          type: string
+      required:
+        - id
+        - symbol
+        - asset_class
+        - signal_type
+        - strength
+        - pattern
+        - description
+        - price_at_signal
+        - confidence
+        - created_at
+
+    Dashboard:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        watched_symbols:
+          type: array
+          items:
+            type: string
+        default_interval:
+          type: string
+        layout:
+          type: string
+      required:
+        - id
+        - name
+        - watched_symbols
+        - default_interval
+        - layout
+
+    DashboardUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+        watched_symbols:
+          type: array
+          items:
+            type: string
+        default_interval:
+          type: string
+        layout:
+          type: string
+
+    BacktestRequest:
+      type: object
+      properties:
+        symbol:
+          type: string
+        strategy:
+          type: string
+          enum: [sma_crossover, rsi_reversal, macd_momentum, bollinger_breakout]
+        start_date:
+          type: string
+        end_date:
+          type: string
+        initial_capital:
+          type: number
+        params:
+          type: object
+          additionalProperties: true
+      required:
+        - symbol
+        - strategy
+        - start_date
+        - end_date
+        - initial_capital
+
+    BacktestResult:
+      type: object
+      properties:
+        id:
+          type: integer
+        symbol:
+          type: string
+        strategy:
+          type: string
+        start_date:
+          type: string
+        end_date:
+          type: string
+        initial_capital:
+          type: number
+        final_value:
+          type: number
+        total_return_pct:
+          type: number
+        total_trades:
+          type: integer
+        winning_trades:
+          type: integer
+        losing_trades:
+          type: integer
+        win_rate:
+          type: number
+        sharpe_ratio:
+          type: number
+        max_drawdown:
+          type: number
+        equity_curve:
+          type: array
+          items:
+            type: object
+            properties:
+              date:
+                type: string
+              value:
+                type: number
+            required:
+              - date
+              - value
+        created_at:
+          type: string
+      required:
+        - id
+        - symbol
+        - strategy
+        - start_date
+        - end_date
+        - initial_capital
+        - final_value
+        - total_return_pct
+        - total_trades
+        - winning_trades
+        - losing_trades
+        - win_rate
+        - sharpe_ratio
+        - max_drawdown
+        - equity_curve
+        - created_at
+
+    PerformanceMetrics:
+      type: object
+      properties:
+        total_pnl:
+          type: number
+        total_pnl_pct:
+          type: number
+        realized_pnl:
+          type: number
+        unrealized_pnl:
+          type: number
+        sharpe_ratio:
+          type: number
+        sortino_ratio:
+          type: number
+        max_drawdown:
+          type: number
+        win_rate:
+          type: number
+        profit_factor:
+          type: number
+        avg_trade_duration:
+          type: string
+        best_trade:
+          type: number
+        worst_trade:
+          type: number
+        total_trades:
+          type: integer
+      required:
+        - total_pnl
+        - total_pnl_pct
+        - realized_pnl
+        - unrealized_pnl
+        - sharpe_ratio
+        - sortino_ratio
+        - max_drawdown
+        - win_rate
+        - profit_factor
+        - total_trades
+
+    PortfolioPoint:
+      type: object
+      properties:
+        date:
+          type: string
+        value:
+          type: number
+        pnl:
+          type: number
+      required:
+        - date
+        - value
+        - pnl

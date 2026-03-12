@@ -1,0 +1,18 @@
+packages:
+  "recharts": "For complex trading charts and equity curves"
+  "date-fns": "For formatting chart timestamps safely"
+  "framer-motion": "For smooth page transitions and micro-interactions"
+  "clsx": "Utility for constructing className strings"
+  "tailwind-merge": "Utility for merging tailwind classes safely"
+
+images:
+  - path: "artifacts/trading-platform/public/images/logo.png"
+    description: "A sleek, minimal, glowing neon cyan geometric shape representing a trading chart or nodes, on a transparent background."
+    aspect_ratio: "1:1"
+  - path: "artifacts/trading-platform/public/images/grid-bg.png"
+    description: "A dark, subtle, high-tech grid texture with soft blue and green neon glow leaks, suitable for a fintech background."
+    aspect_ratio: "16:9"
+
+notes:
+  - "Using pre-generated React Query hooks from @workspace/api-client-react"
+  - "Assuming shadcn-like UI components exist in src/components/ui"
