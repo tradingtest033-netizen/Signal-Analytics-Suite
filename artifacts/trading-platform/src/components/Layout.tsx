@@ -8,7 +8,8 @@ import {
   Activity,
   Menu,
   Bell,
-  Search
+  Search,
+  Radio
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,6 +27,7 @@ export function Layout({ children }: LayoutProps) {
     { href: "/signals", label: "AI Signals", icon: Zap },
     { href: "/backtest", label: "Backtesting", icon: FlaskConical },
     { href: "/performance", label: "Performance", icon: Activity },
+    { href: "/deriv", label: "Deriv Trading", icon: Radio },
   ];
 
   return (

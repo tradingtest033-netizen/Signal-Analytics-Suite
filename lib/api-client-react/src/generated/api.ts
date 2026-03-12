@@ -23,6 +23,7 @@ import type {
   Candle,
   Dashboard,
   DashboardUpdate,
+  DerivSession,
   GetAssetHistoryParams,
   GetPortfolioHistoryParams,
   GetSignalsParams,
@@ -957,6 +958,81 @@ export function useGetPerformance<
   request?: SecondParameter<typeof customFetch>;
 }): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
   const queryOptions = getGetPerformanceQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Get Deriv API session config
+ */
+export const getGetDerivSessionUrl = () => {
+  return `/api/deriv/session`;
+};
+
+export const getDerivSession = async (
+  options?: RequestInit,
+): Promise<DerivSession> => {
+  return customFetch<DerivSession>(getGetDerivSessionUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetDerivSessionQueryKey = () => {
+  return [`/api/deriv/session`] as const;
+};
+
+export const getGetDerivSessionQueryOptions = <
+  TData = Awaited<ReturnType<typeof getDerivSession>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getDerivSession>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetDerivSessionQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getDerivSession>>> = ({
+    signal,
+  }) => getDerivSession({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getDerivSession>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetDerivSessionQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getDerivSession>>
+>;
+export type GetDerivSessionQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get Deriv API session config
+ */
+
+export function useGetDerivSession<
+  TData = Awaited<ReturnType<typeof getDerivSession>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getDerivSession>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetDerivSessionQueryOptions(options);
 
   const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
     queryKey: QueryKey;

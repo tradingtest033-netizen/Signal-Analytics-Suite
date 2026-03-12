@@ -16,6 +16,7 @@ export * from "./backtestResultEquityCurveItem";
 export * from "./candle";
 export * from "./dashboard";
 export * from "./dashboardUpdate";
+export * from "./derivSession";
 export * from "./getAssetHistoryInterval";
 export * from "./getAssetHistoryParams";
 export * from "./getPortfolioHistoryParams";

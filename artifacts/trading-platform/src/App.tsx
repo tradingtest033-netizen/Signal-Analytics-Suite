@@ -10,6 +10,7 @@ import Markets from "./pages/Markets";
 import Signals from "./pages/Signals";
 import Backtest from "./pages/Backtest";
 import Performance from "./pages/Performance";
+import DerivPage from "./pages/Deriv";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -28,6 +29,7 @@ function Router() {
       <Route path="/signals" component={Signals} />
       <Route path="/backtest" component={Backtest} />
       <Route path="/performance" component={Performance} />
+      <Route path="/deriv" component={DerivPage} />
       <Route component={NotFound} />
     </Switch>
   );
