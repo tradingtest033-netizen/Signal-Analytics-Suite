@@ -171,17 +171,20 @@ export function useDerivWS() {
           });
         } else {
           const profit = poc.profit as number;
-          setRecentTrades(trades => [{
-            transaction_id: poc.transaction_ids ? (poc.transaction_ids as Record<string, number>).sell || 0 : 0,
-            contract_id: cid,
-            contract_type: poc.contract_type as string,
-            symbol: poc.underlying as string,
-            buy_price: poc.buy_price as number,
-            sell_price: poc.sell_price as number,
-            profit,
-            status: profit >= 0 ? "won" : "lost",
-            purchase_time: poc.purchase_time as number,
-          }, ...trades].slice(0, 20);
+          setRecentTrades(trades => {
+            const newTrade: DerivTrade = {
+              transaction_id: poc.transaction_ids ? (poc.transaction_ids as Record<string, number>).sell || 0 : 0,
+              contract_id: cid,
+              contract_type: poc.contract_type as string,
+              symbol: poc.underlying as string,
+              buy_price: poc.buy_price as number,
+              sell_price: poc.sell_price as number,
+              profit,
+              status: profit >= 0 ? "won" : "lost",
+              purchase_time: poc.purchase_time as number,
+            };
+            return [newTrade, ...trades].slice(0, 20);
+          });
         }
         return updated;
       });
@@ -223,7 +226,11 @@ export function useDerivWS() {
       socket.onopen = () => {
         send({ authorize: config.token }, (msg) => {
           if (msg.error) {
-            setError("Authorization failed: " + (msg.error as Record<string, unknown>).message);
+            const errMsg = (msg.error as Record<string, unknown>).message as string;
+            const hint = errMsg?.includes("validation") || errMsg?.includes("authorize")
+              ? `${errMsg}. Please ensure your DERIV_API_TOKEN is a valid API token from deriv.com → Account Settings → API Token (needs Read + Trade permissions).`
+              : errMsg;
+            setError(hint);
             setStatus("error");
           }
         });
