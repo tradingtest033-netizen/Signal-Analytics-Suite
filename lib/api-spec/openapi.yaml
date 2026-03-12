@@ -19,6 +19,8 @@ tags:
     description: Backtesting tools
   - name: performance
     description: Performance metrics
+  - name: deriv
+    description: Deriv trading integration
 paths:
   /healthz:
     get:
@@ -217,6 +219,19 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PerformanceMetrics"
+
+  /deriv/session:
+    get:
+      operationId: getDerivSession
+      tags: [deriv]
+      summary: Get Deriv API session config
+      responses:
+        "200":
+          description: Deriv session configuration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DerivSession"
 
   /performance/portfolio:
     get:
@@ -543,3 +558,20 @@ components:
         - date
         - value
         - pnl
+
+    DerivSession:
+      type: object
+      properties:
+        app_id:
+          type: integer
+        token:
+          type: string
+          nullable: true
+        configured:
+          type: boolean
+        server:
+          type: string
+      required:
+        - app_id
+        - configured
+        - server

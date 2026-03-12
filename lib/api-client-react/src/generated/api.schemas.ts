@@ -164,6 +164,13 @@ export interface PortfolioPoint {
   pnl: number;
 }
 
+export interface DerivSession {
+  app_id: number;
+  token?: string | null;
+  configured: boolean;
+  server: string;
+}
+
 export type GetAssetHistoryParams = {
   interval?: GetAssetHistoryInterval;
   limit?: number;

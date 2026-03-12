@@ -238,6 +238,16 @@ export const GetPerformanceResponse = zod.object({
 });
 
 /**
+ * @summary Get Deriv API session config
+ */
+export const GetDerivSessionResponse = zod.object({
+  app_id: zod.number(),
+  token: zod.string().nullish(),
+  configured: zod.boolean(),
+  server: zod.string(),
+});
+
+/**
  * @summary Get portfolio value history
  */
 export const getPortfolioHistoryQueryPeriodDefault = `1m`;
