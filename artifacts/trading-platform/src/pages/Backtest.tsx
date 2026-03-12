@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
-import { Play, RotateCcw, AlertCircle, CheckCircle2 } from "lucide-react";
+import { Play, RotateCcw, AlertCircle, CheckCircle2, FlaskConical } from "lucide-react";
 import { format } from "date-fns";
 
 export default function Backtest() {
