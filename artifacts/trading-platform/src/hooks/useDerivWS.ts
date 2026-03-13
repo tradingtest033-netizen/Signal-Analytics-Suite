@@ -87,6 +87,7 @@ export function useDerivWS() {
   const [accounts, setAccounts] = useState<DerivAccount[]>([]);
   const [ticks, setTicks] = useState<Record<string, DerivTick>>({});
   const [tickHistory, setTickHistory] = useState<Record<string, number[]>>({});
+  const [priceHistory, setPriceHistory] = useState<Record<string, number[]>>({});
   const [openContracts, setOpenContracts] = useState<DerivContract[]>([]);
   const [recentTrades, setRecentTrades] = useState<DerivTrade[]>([]);
 
@@ -188,7 +189,11 @@ export function useDerivWS() {
       }));
       setTickHistory(prev => {
         const existing = prev[symbol] || [];
-        return { ...prev, [symbol]: [...existing, lastDigit].slice(-200) };
+        return { ...prev, [symbol]: [...existing, lastDigit].slice(-500) };
+      });
+      setPriceHistory(prev => {
+        const existing = prev[symbol] || [];
+        return { ...prev, [symbol]: [...existing, quote].slice(-200) };
       });
     }
 
@@ -507,6 +512,7 @@ export function useDerivWS() {
     accounts,
     ticks,
     tickHistory,
+    priceHistory,
     openContracts,
     recentTrades,
     connect,
