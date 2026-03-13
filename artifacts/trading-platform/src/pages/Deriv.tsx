@@ -10,9 +10,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Wifi, WifiOff, RefreshCw, TrendingUp, DollarSign,
-  Play, X, AlertCircle, CheckCircle2, Clock, Zap,
+  Play, X, AlertCircle, Clock, Zap,
   Sparkles, FlaskConical, ToggleLeft, ToggleRight, ArrowUp, ArrowDown, Minus,
   Target, ListOrdered, Square, ChevronUp, ChevronDown,
+  Bot, Cpu, Layers, Activity, StopCircle, CircleDot,
 } from "lucide-react";
 
 const DIGIT_SYMBOLS = [
@@ -179,6 +180,35 @@ export default function DerivPage() {
   const [loadingProposal, setLoadingProposal] = useState(false);
   const [buying, setBuying] = useState(false);
   const [toast, setToast] = useState<{ msg: string; type: "success" | "error" } | null>(null);
+
+  // --- Auto Bot ---
+  const [botEnabled, setBotEnabled] = useState(false);
+  const [botMinConf, setBotMinConf] = useState(40);
+  const [botStake, setBotStake] = useState("1");
+  const [botContractMode, setBotContractMode] = useState<"signal" | "DIGITEVEN" | "DIGITODD">("signal");
+  const [botMaxTrades, setBotMaxTrades] = useState(20);
+  const [botCount, setBotCount] = useState(0);
+  type BotLogEntry = { id: number; type: string; time: string; status: "pending" | "placed" | "error" };
+  const [botLog, setBotLog] = useState<BotLogEntry[]>([]);
+  const botFiringRef = useRef(false);
+  const botEnabledRef = useRef(false);
+
+  // --- Dual Trade ---
+  const [dualBarrier, setDualBarrier] = useState("4");
+  const [dualStake, setDualStake] = useState("1");
+  const [dualBuying, setDualBuying] = useState(false);
+  const [dualAutoEnabled, setDualAutoEnabled] = useState(false);
+  const [dualResults, setDualResults] = useState({ rounds: 0, pnl: 0 });
+  const dualFiringRef = useRef(false);
+  const dualAutoRef = useRef(false);
+
+  // --- Accumulator Steady Mode ---
+  const [steadyEnabled, setSteadyEnabled] = useState(false);
+  const [steadyThreshold, setSteadyThreshold] = useState(65);
+  const [steadyTakeProfit, setSteadyTakeProfit] = useState(10);
+  const [steadiness, setSteadiness] = useState(0);
+  const accumQuotesRef = useRef<number[]>([]);
+  const steadyFiringRef = useRef(false);
 
   const showToast = (msg: string, type: "success" | "error" = "success") => {
     setToast({ msg, type });
@@ -401,6 +431,106 @@ export default function DerivPage() {
     }
   };
 
+  // ── Auto Bot logic ──────────────────────────────────────────────────
+  useEffect(() => { botEnabledRef.current = botEnabled; }, [botEnabled]);
+
+  useEffect(() => {
+    if (!botEnabled || botFiringRef.current) return;
+    if (deriv.status !== "authorized") return;
+    if (signal.confidence < botMinConf || signal.signal === "NEUTRAL") return;
+    if (botCount >= botMaxTrades) {
+      setBotEnabled(false);
+      showToast(`Bot stopped — reached ${botMaxTrades} trades limit`);
+      return;
+    }
+    const contractType =
+      botContractMode === "signal"
+        ? signal.signal === "EVEN" ? "DIGITEVEN" : "DIGITODD"
+        : botContractMode;
+    botFiringRef.current = true;
+    const stake = parseFloat(botStake) || 1;
+    const entry: BotLogEntry = { id: Date.now(), type: contractType, time: new Date().toLocaleTimeString(), status: "pending" };
+    setBotLog(prev => [entry, ...prev].slice(0, 20));
+    deriv.buyContract({
+      amount: stake, basis: "stake", contract_type: contractType,
+      currency: deriv.balance?.currency || "USD",
+      duration: 1, duration_unit: "t", symbol: digitSymbol,
+    }, stake)
+      .then(() => {
+        setBotLog(prev => prev.map(l => l.id === entry.id ? { ...l, status: "placed" } : l));
+        setBotCount(c => c + 1);
+      })
+      .catch(() => setBotLog(prev => prev.map(l => l.id === entry.id ? { ...l, status: "error" } : l)))
+      .finally(() => { setTimeout(() => { if (botEnabledRef.current) botFiringRef.current = false; }, 3000); });
+  }, [botEnabled, signal.confidence, signal.signal, botCount]);
+
+  // ── Dual Trade handlers ──────────────────────────────────────────────
+  const handleDualTrade = useCallback(async () => {
+    if (dualBuying) return;
+    setDualBuying(true);
+    const stake = parseFloat(dualStake) || 1;
+    const base = { basis: "stake", currency: deriv.balance?.currency || "USD", duration: 1, duration_unit: "t", symbol: digitSymbol, barrier: dualBarrier };
+    try {
+      const [over, under] = await Promise.all([
+        deriv.buyContract({ ...base, amount: stake, contract_type: "DIGITOVER" }, stake),
+        deriv.buyContract({ ...base, amount: stake, contract_type: "DIGITUNDER" }, stake),
+      ]);
+      showToast(`Dual placed — OVER #${over.contract_id} + UNDER #${under.contract_id}`);
+      setDualResults(prev => ({ rounds: prev.rounds + 1, pnl: prev.pnl }));
+    } catch (e) { showToast(`Dual trade failed: ${String(e)}`, "error"); }
+    finally { setDualBuying(false); }
+  }, [dualBuying, dualStake, dualBarrier, digitSymbol, deriv]);
+
+  // Dual Auto — fires once per signal change when enabled
+  useEffect(() => { dualAutoRef.current = dualAutoEnabled; }, [dualAutoEnabled]);
+  useEffect(() => {
+    if (!dualAutoEnabled || dualFiringRef.current || deriv.status !== "authorized") return;
+    if (signal.sampleSize < 10) return;
+    dualFiringRef.current = true;
+    const stake = parseFloat(dualStake) || 1;
+    const base = { basis: "stake", currency: deriv.balance?.currency || "USD", duration: 1, duration_unit: "t", symbol: digitSymbol, barrier: dualBarrier };
+    Promise.all([
+      deriv.buyContract({ ...base, amount: stake, contract_type: "DIGITOVER" }, stake),
+      deriv.buyContract({ ...base, amount: stake, contract_type: "DIGITUNDER" }, stake),
+    ])
+      .then(() => setDualResults(prev => ({ rounds: prev.rounds + 1, pnl: prev.pnl })))
+      .catch(() => {})
+      .finally(() => { setTimeout(() => { if (dualAutoRef.current) dualFiringRef.current = false; }, 4000); });
+  }, [dualAutoEnabled, signal.sampleSize]);
+
+  // ── Accumulator Steadiness ───────────────────────────────────────────
+  useEffect(() => {
+    const tick = deriv.ticks[accumSymbol];
+    if (!tick) return;
+    accumQuotesRef.current = [...accumQuotesRef.current, tick.quote].slice(-30);
+    const quotes = accumQuotesRef.current;
+    if (quotes.length < 5) { setSteadiness(0); return; }
+    const changes: number[] = [];
+    for (let i = 1; i < quotes.length; i++) {
+      changes.push(Math.abs((quotes[i] - quotes[i - 1]) / quotes[i - 1]) * 10000);
+    }
+    const avg = changes.reduce((a, b) => a + b, 0) / changes.length;
+    // avg < 0.5 bps = very steady (100%), avg > 5 bps = volatile (0%)
+    const s = Math.max(0, Math.min(100, Math.round((1 - avg / 5) * 100)));
+    setSteadiness(s);
+  }, [deriv.ticks[accumSymbol]]);
+
+  useEffect(() => {
+    if (!steadyEnabled || steadyFiringRef.current || deriv.status !== "authorized") return;
+    if (steadiness < steadyThreshold) return;
+    steadyFiringRef.current = true;
+    const stake = parseFloat(accumStake) || 10;
+    deriv.buyContract({
+      amount: stake, basis: "stake", contract_type: "ACCU",
+      currency: deriv.balance?.currency || "USD",
+      growth_rate: accumGrowth, symbol: accumSymbol,
+    }, stake)
+      .then(r => showToast(`Steady Bot: Accumulator #${r.contract_id} started`))
+      .catch(e => showToast(`Steady Bot error: ${String(e)}`, "error"))
+      .finally(() => { setTimeout(() => { steadyFiringRef.current = false; }, 8000); });
+  }, [steadyEnabled, steadiness, steadyThreshold]);
+
+  // ── Derived values ───────────────────────────────────────────────────
   const currentTick = activeTab === "digits" ? deriv.ticks[digitSymbol] : deriv.ticks[accumSymbol];
   const needsBarrier = ["DIGITMATCH", "DIGITOVER", "DIGITUNDER", "DIGITDIFF"].includes(digitType);
 
@@ -893,6 +1023,180 @@ export default function DerivPage() {
                 </div>
               )}
 
+              {/* ─── AUTO BOT ─────────────────────────────────────── */}
+              {activeTab === "digits" && (
+                <div className={`rounded-2xl border p-4 space-y-3 transition-all ${botEnabled ? "bg-gradient-to-br from-emerald-500/10 to-cyan-500/10 border-emerald-500/30" : "glass-card border-border/30"}`}>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Bot className={`w-4 h-4 ${botEnabled ? "text-emerald-400" : "text-muted-foreground"}`} />
+                      <h3 className={`font-display font-bold text-sm ${botEnabled ? "text-emerald-300" : "text-foreground"}`}>Auto Bot</h3>
+                      {botEnabled && (
+                        <Badge className="text-[10px] h-4 px-1.5 bg-emerald-500/20 text-emerald-400 border-emerald-500/30 animate-pulse">LIVE</Badge>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {botEnabled && <span className="text-xs font-mono text-muted-foreground">{botCount}/{botMaxTrades}</span>}
+                      <button
+                        onClick={() => { setBotEnabled(v => !v); if (!botEnabled) { setBotCount(0); setBotLog([]); botFiringRef.current = false; } }}
+                        className="text-muted-foreground hover:text-foreground transition-colors"
+                      >
+                        {botEnabled ? <ToggleRight className="w-7 h-7 text-emerald-400" /> : <ToggleLeft className="w-7 h-7" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  {!botEnabled ? (
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      Automatically places trades when the AI signal confidence exceeds your threshold. Follows the signal direction or a fixed contract type.
+                    </p>
+                  ) : (
+                    <div className="space-y-3">
+                      {/* Signal status */}
+                      <div className={`rounded-xl p-3 border text-xs space-y-1 ${signal.confidence >= botMinConf && signal.signal !== "NEUTRAL" ? "bg-emerald-500/10 border-emerald-500/30" : "bg-secondary/30 border-border/20"}`}>
+                        <div className="flex justify-between">
+                          <span className="text-muted-foreground">Confidence</span>
+                          <span className={`font-mono font-bold ${signal.confidence >= botMinConf ? "text-emerald-400" : "text-zinc-500"}`}>
+                            {signal.confidence}% / {botMinConf}% min
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-muted-foreground">Next trade</span>
+                          <span className={`font-bold ${signal.confidence >= botMinConf && signal.signal !== "NEUTRAL" ? "text-emerald-400" : "text-zinc-500"}`}>
+                            {signal.confidence >= botMinConf && signal.signal !== "NEUTRAL" ? "READY" : "WAITING FOR SIGNAL"}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-muted-foreground">Contract</span>
+                          <span className="font-mono text-foreground">
+                            {botContractMode === "signal" ? `AI → ${signal.signal}` : botContractMode.replace("DIGIT", "")}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Activity log */}
+                      {botLog.length > 0 && (
+                        <div className="space-y-1 max-h-28 overflow-y-auto">
+                          {botLog.map(entry => (
+                            <div key={entry.id} className="flex items-center justify-between text-[10px] px-2 py-1 rounded-lg bg-secondary/30">
+                              <span className="font-mono text-muted-foreground">{entry.time}</span>
+                              <span className="font-bold text-foreground">{entry.type.replace("DIGIT", "")}</span>
+                              <span className={entry.status === "placed" ? "text-emerald-400" : entry.status === "error" ? "text-red-400" : "text-yellow-400"}>
+                                {entry.status === "placed" ? "✓ Placed" : entry.status === "error" ? "✗ Error" : "…"}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Config (always visible) */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <Label className="text-[10px] text-muted-foreground">Min Confidence</Label>
+                      <div className="flex items-center gap-1 bg-secondary/50 border border-border/50 rounded-lg overflow-hidden">
+                        <button onClick={() => setBotMinConf(v => Math.max(25, v - 5))} disabled={botEnabled} className="px-2 py-2 hover:bg-white/5 disabled:opacity-40 text-muted-foreground"><ChevronDown className="w-3 h-3" /></button>
+                        <span className="flex-1 text-center font-mono font-bold text-sm text-foreground">{botMinConf}%</span>
+                        <button onClick={() => setBotMinConf(v => Math.min(90, v + 5))} disabled={botEnabled} className="px-2 py-2 hover:bg-white/5 disabled:opacity-40 text-muted-foreground"><ChevronUp className="w-3 h-3" /></button>
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-[10px] text-muted-foreground">Max Trades</Label>
+                      <div className="flex items-center gap-1 bg-secondary/50 border border-border/50 rounded-lg overflow-hidden">
+                        <button onClick={() => setBotMaxTrades(v => Math.max(1, v - 5))} disabled={botEnabled} className="px-2 py-2 hover:bg-white/5 disabled:opacity-40 text-muted-foreground"><ChevronDown className="w-3 h-3" /></button>
+                        <span className="flex-1 text-center font-mono font-bold text-sm text-foreground">{botMaxTrades}</span>
+                        <button onClick={() => setBotMaxTrades(v => Math.min(100, v + 5))} disabled={botEnabled} className="px-2 py-2 hover:bg-white/5 disabled:opacity-40 text-muted-foreground"><ChevronUp className="w-3 h-3" /></button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <Label className="text-[10px] text-muted-foreground">Stake ({deriv.balance?.currency})</Label>
+                      <Input type="number" min="0.35" step="0.5" value={botStake} onChange={e => setBotStake(e.target.value)} disabled={botEnabled}
+                        className="bg-secondary/50 border-border/50 focus-visible:ring-primary/30 font-mono h-9 text-sm" />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-[10px] text-muted-foreground">Contract Mode</Label>
+                      <select value={botContractMode} onChange={e => setBotContractMode(e.target.value as typeof botContractMode)} disabled={botEnabled}
+                        className="w-full bg-secondary/50 border border-border/50 rounded-lg px-2 py-2 text-xs text-foreground outline-none h-9 disabled:opacity-50">
+                        <option value="signal">Follow AI Signal</option>
+                        <option value="DIGITEVEN">Always EVEN</option>
+                        <option value="DIGITODD">Always ODD</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* ─── DUAL TRADE ───────────────────────────────────── */}
+              {activeTab === "digits" && (
+                <div className={`rounded-2xl border p-4 space-y-3 transition-all ${dualAutoEnabled ? "bg-gradient-to-br from-sky-500/10 to-indigo-500/10 border-sky-500/30" : "glass-card border-border/30"}`}>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Layers className={`w-4 h-4 ${dualAutoEnabled ? "text-sky-400" : "text-muted-foreground"}`} />
+                      <h3 className={`font-display font-bold text-sm ${dualAutoEnabled ? "text-sky-300" : "text-foreground"}`}>Dual Trade</h3>
+                      {dualAutoEnabled && <Badge className="text-[10px] h-4 px-1.5 bg-sky-500/20 text-sky-400 border-sky-500/30 animate-pulse">AUTO</Badge>}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] text-muted-foreground">Auto</span>
+                      <button onClick={() => { setDualAutoEnabled(v => !v); dualFiringRef.current = false; }}>
+                        {dualAutoEnabled ? <ToggleRight className="w-7 h-7 text-sky-400" /> : <ToggleLeft className="w-7 h-7 text-muted-foreground" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    Places <span className="text-sky-300 font-semibold">OVER</span> and <span className="text-indigo-300 font-semibold">UNDER</span> simultaneously on the same barrier. One side wins on every outcome except an exact digit match — hedges direction risk.
+                  </p>
+
+                  {/* Stats row */}
+                  {dualResults.rounds > 0 && (
+                    <div className="flex gap-3 text-xs bg-secondary/30 rounded-lg px-3 py-2 border border-border/20">
+                      <span className="text-muted-foreground">Rounds:</span>
+                      <span className="font-mono font-bold text-foreground">{dualResults.rounds}</span>
+                      <span className="text-muted-foreground ml-auto">Total stakes:</span>
+                      <span className="font-mono font-bold text-foreground">{(dualResults.rounds * parseFloat(dualStake || "1") * 2).toFixed(2)}</span>
+                    </div>
+                  )}
+
+                  {/* Barrier selector */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-xs text-muted-foreground">Barrier Digit</Label>
+                      <span className="text-[10px] text-muted-foreground">OVER {'>'} {dualBarrier} &amp; UNDER {'<'} {dualBarrier}</span>
+                    </div>
+                    <div className="grid grid-cols-10 gap-1">
+                      {[0,1,2,3,4,5,6,7,8,9].map(d => {
+                        const df = signal.digitFreq[d];
+                        return (
+                          <button key={d} onClick={() => setDualBarrier(String(d))}
+                            className={`py-2.5 rounded-lg text-xs font-mono font-bold border transition-all relative
+                              ${dualBarrier === String(d) ? "bg-sky-500/30 border-sky-500/60 text-sky-300" : "border-border/30 text-muted-foreground hover:border-sky-500/30"}`}>
+                            {d}
+                            {df && <span className="absolute bottom-0.5 left-0 right-0 text-[7px] text-muted-foreground text-center font-normal">{df.pct.toFixed(0)}%</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label className="text-xs text-muted-foreground">Stake per side ({deriv.balance?.currency})</Label>
+                    <Input type="number" min="0.35" step="0.5" value={dualStake} onChange={e => setDualStake(e.target.value)}
+                      className="bg-secondary/50 border-border/50 focus-visible:ring-primary/30 font-mono" />
+                    <p className="text-[10px] text-muted-foreground">Total cost per round: <span className="font-mono text-foreground">{((parseFloat(dualStake)||1)*2).toFixed(2)} {deriv.balance?.currency}</span></p>
+                  </div>
+
+                  <Button onClick={handleDualTrade} disabled={dualBuying}
+                    className="w-full h-11 font-bold text-sm gap-2 bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white shadow-lg shadow-sky-500/20">
+                    {dualBuying
+                      ? <><RefreshCw className="w-4 h-4 animate-spin" /> Placing Dual...</>
+                      : <><Layers className="w-4 h-4" /> Place Dual Trade</>}
+                  </Button>
+                </div>
+              )}
+
               {/* Accumulators form */}
               {activeTab === "accumulators" && (
                 <div className="glass-card p-5 rounded-2xl border border-border/30 space-y-4">
@@ -959,6 +1263,72 @@ export default function DerivPage() {
                     {buying ? <RefreshCw className="w-4 h-4 animate-spin" /> : <TrendingUp className="w-4 h-4" />}
                     {buying ? "Placing..." : "Start Accumulator"}
                   </Button>
+
+                  {/* ── Steady Mode ── */}
+                  <div className={`mt-1 pt-3 border-t border-border/20 rounded-b-2xl space-y-3 transition-all ${steadyEnabled ? "opacity-100" : ""}`}>
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <Activity className={`w-4 h-4 ${steadyEnabled ? "text-teal-400" : "text-muted-foreground"}`} />
+                        <span className={`text-sm font-bold ${steadyEnabled ? "text-teal-300" : "text-foreground"}`}>Steady Mode</span>
+                        {steadyEnabled && <Badge className="text-[10px] h-4 px-1.5 bg-teal-500/20 text-teal-400 border-teal-500/30 animate-pulse">WATCHING</Badge>}
+                      </div>
+                      <button onClick={() => { setSteadyEnabled(v => !v); steadyFiringRef.current = false; }}>
+                        {steadyEnabled ? <ToggleRight className="w-7 h-7 text-teal-400" /> : <ToggleLeft className="w-7 h-7 text-muted-foreground" />}
+                      </button>
+                    </div>
+
+                    {!steadyEnabled
+                      ? <p className="text-xs text-muted-foreground leading-relaxed">Auto-enters accumulator only when the market is sideways and steady — low volatility confirmed by tick analysis.</p>
+                      : null}
+
+                    {/* Steadiness meter */}
+                    <div className="space-y-1.5">
+                      <div className="flex justify-between text-xs">
+                        <span className="text-muted-foreground">Market Steadiness</span>
+                        <span className={`font-mono font-bold ${steadiness >= steadyThreshold ? "text-teal-400" : steadiness >= 40 ? "text-yellow-400" : "text-red-400"}`}>
+                          {steadiness}% {steadiness >= steadyThreshold ? "✓ STEADY" : steadiness >= 40 ? "MODERATE" : "VOLATILE"}
+                        </span>
+                      </div>
+                      <div className="w-full h-3 bg-secondary/60 rounded-full overflow-hidden">
+                        <motion.div
+                          className={`h-full rounded-full transition-colors ${steadiness >= steadyThreshold ? "bg-teal-400" : steadiness >= 40 ? "bg-yellow-400" : "bg-red-400"}`}
+                          animate={{ width: `${steadiness}%` }}
+                          transition={{ duration: 0.4 }}
+                        />
+                      </div>
+                      {/* Threshold marker */}
+                      <div className="relative h-1">
+                        <div className="absolute top-0 w-0.5 h-2 bg-white/40 -mt-0.5" style={{ left: `${steadyThreshold}%` }} />
+                        <span className="absolute text-[9px] text-muted-foreground -translate-x-1/2 mt-1 font-mono" style={{ left: `${steadyThreshold}%` }}>{steadyThreshold}%</span>
+                      </div>
+                    </div>
+
+                    {/* Threshold config */}
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <Label className="text-[10px] text-muted-foreground">Enter Threshold</Label>
+                        <div className="flex items-center gap-1 bg-secondary/50 border border-border/50 rounded-lg overflow-hidden">
+                          <button onClick={() => setSteadyThreshold(v => Math.max(20, v - 5))} className="px-2 py-2 hover:bg-white/5 text-muted-foreground"><ChevronDown className="w-3 h-3" /></button>
+                          <span className="flex-1 text-center font-mono font-bold text-sm text-foreground">{steadyThreshold}%</span>
+                          <button onClick={() => setSteadyThreshold(v => Math.min(95, v + 5))} className="px-2 py-2 hover:bg-white/5 text-muted-foreground"><ChevronUp className="w-3 h-3" /></button>
+                        </div>
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-[10px] text-muted-foreground">Take Profit (%)</Label>
+                        <div className="flex items-center gap-1 bg-secondary/50 border border-border/50 rounded-lg overflow-hidden">
+                          <button onClick={() => setSteadyTakeProfit(v => Math.max(1, v - 1))} className="px-2 py-2 hover:bg-white/5 text-muted-foreground"><ChevronDown className="w-3 h-3" /></button>
+                          <span className="flex-1 text-center font-mono font-bold text-sm text-foreground">{steadyTakeProfit}%</span>
+                          <button onClick={() => setSteadyTakeProfit(v => Math.min(50, v + 1))} className="px-2 py-2 hover:bg-white/5 text-muted-foreground"><ChevronUp className="w-3 h-3" /></button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {steadyEnabled && (
+                      <div className={`rounded-xl p-2.5 border text-xs ${steadiness >= steadyThreshold ? "bg-teal-500/10 border-teal-500/30" : "bg-secondary/30 border-border/20"}`}>
+                        <span className="text-muted-foreground">Bot will auto-enter when steadiness ≥ {steadyThreshold}% &amp; sell target: +{steadyTakeProfit}%</span>
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -1160,7 +1530,7 @@ export default function DerivPage() {
                               <td className="px-5 py-3">
                                 <div className="flex items-center gap-2">
                                   {won
-                                    ? <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+                                    ? <CircleDot className="w-4 h-4 text-emerald-400 flex-shrink-0" />
                                     : <X className="w-4 h-4 text-red-400 flex-shrink-0" />}
                                   <span className="font-medium text-foreground">{t.contract_type.replace("DIGIT", "Digit ")}</span>
                                 </div>
@@ -1198,7 +1568,7 @@ export default function DerivPage() {
           >
             {toast.type === "error"
               ? <AlertCircle className="w-4 h-4 flex-shrink-0" />
-              : <CheckCircle2 className="w-4 h-4 flex-shrink-0" />}
+              : <CircleDot className="w-4 h-4 flex-shrink-0" />}
             {toast.msg}
           </motion.div>
         )}
