@@ -64,7 +64,7 @@ const GROWTH_RATES = [
 // ─── Strategy Definitions ────────────────────────────────────────────────────
 
 const STRATEGIES = [
-  { id: "bouncex", name: "BounceX",  subtitle: "Higher/Lower barrier analysis", tradetype: "Contract: CALL · PUT", badges: ["Premium", "AI-Powered"], color: "#a78bfa", icon: TrendingUp },
+  { id: "bouncex", name: "Fusion",   subtitle: "Higher/Lower barrier analysis", tradetype: "Contract: CALL · PUT", badges: ["Premium", "AI-Powered"], color: "#a78bfa", icon: TrendingUp },
   { id: "snipex",  name: "SnipeX",   subtitle: "Precision digit targeting",      badges: ["Guide", "Video"],        color: "#38bdf8", icon: Zap },
   { id: "edgex",   name: "EdgeX",    subtitle: "Over/Under threshold engine",    badges: ["Guide", "Video"],        color: "#fbbf24", icon: Activity },
   { id: "digitx",  name: "DigitX",   subtitle: "Even/Odd pattern intelligence",  badges: ["Guide"],                 color: "#34d399", icon: CircleDot },
@@ -711,7 +711,7 @@ export default function DerivPage() {
             <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-violet-500 to-amber-500 flex items-center justify-center shadow-md shadow-violet-500/30">
               <svg viewBox="0 0 20 20" fill="none" className="w-3.5 h-3.5"><path d="M4 10l6-6 6 6-6 6-6-6z" fill="white" fillOpacity={0.9} /></svg>
             </div>
-            <span className="font-bold text-[15px] tracking-tight text-white">Vault<span className="text-violet-400">X</span></span>
+            <span className="font-bold text-[15px] tracking-tight text-white">Code<span className="text-violet-400">6ixai</span></span>
           </div>
           <nav className="hidden lg:flex items-center gap-0.5">
             {NAV_LINKS.map(n => {
@@ -817,7 +817,7 @@ export default function DerivPage() {
               <div className="flex items-center justify-between pt-1">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-2xl bg-violet-500/15 flex items-center justify-center"><TrendingUp size={18} className="text-violet-400" /></div>
-                  <div><h2 className="text-lg font-bold text-white tracking-tight">BounceX</h2><p className="text-[10px] text-gray-500">Higher/Lower barrier analysis · Real-time prediction</p></div>
+                  <div><h2 className="text-lg font-bold text-white tracking-tight">Fusion</h2><p className="text-[10px] text-gray-500">Higher/Lower barrier analysis · Real-time prediction</p></div>
                 </div>
                 {isAuth && <span className="flex items-center gap-1.5 text-[10px] font-bold text-emerald-400 bg-emerald-400/8 border border-emerald-400/20 px-3 py-1 rounded-full"><span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />LIVE</span>}
               </div>

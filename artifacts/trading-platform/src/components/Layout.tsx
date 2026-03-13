@@ -53,7 +53,7 @@ export function Layout({ children }: LayoutProps) {
           </div>
           <div>
             <h1 className="font-bold text-[17px] leading-tight tracking-tight text-white">
-              Vault<span className="text-violet-400">X</span>
+              Code<span className="text-violet-400">6ixai</span>
             </h1>
             <p className="text-[9px] text-gray-500 uppercase tracking-[0.15em] font-mono">Pro Suite · 3.0</p>
           </div>
@@ -108,7 +108,7 @@ export function Layout({ children }: LayoutProps) {
             <Button variant="ghost" size="icon" className="h-8 w-8">
               <Menu className="w-4 h-4" />
             </Button>
-            <h1 className="font-bold text-base text-white">Vault<span className="text-violet-400">X</span></h1>
+            <h1 className="font-bold text-base text-white">Code<span className="text-violet-400">6ixai</span></h1>
           </div>
 
           <div className="hidden md:flex items-center gap-3 flex-1">
