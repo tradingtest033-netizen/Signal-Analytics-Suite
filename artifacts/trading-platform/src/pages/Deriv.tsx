@@ -65,7 +65,6 @@ const STRATEGIES = [
   { id: "millx",      name: "Mill X",      subtitle: "Over/Under Analysis",                      badges: ["How to Use", "YouTube"],      color: "#eab308", icon: Activity },
   { id: "mdigit",     name: "M Digit",     subtitle: "Even/Odd digit analysis",                  badges: ["How to Use"],                 color: "#06b6d4", icon: CircleDot },
   { id: "mpro",       name: "M Pro",       subtitle: "Professional Accumulator Trading",          badges: ["How to Use"],                 color: "#8b5cf6", icon: Target },
-  { id: "dualstrike", name: "Dual Strike", subtitle: "Simultaneous Matches/Differs and Over/Under trading", badges: ["Admin Only"],     color: "#f59e0b", icon: Layers },
   { id: "m1rr",       name: "M 1:1 RR",   subtitle: "Rise/Fall Analysis",                       badges: ["How to Use"],                 color: "#10b981", icon: Bot, warning: "Max 4 trades/session" },
 ];
 
@@ -197,7 +196,7 @@ export default function DerivPage() {
   // ── Strategy selection
   const [activeStrategy, setActiveStrategy] = useState("hybrid");
   const [strategyToggles, setStrategyToggles] = useState<Record<string, boolean>>({
-    hybrid: true, tradex: false, millx: false, mdigit: false, mpro: false, dualstrike: false, m1rr: false,
+    hybrid: true, tradex: false, millx: false, mdigit: false, mpro: false, m1rr: false,
   });
 
   // ── Hybrid Analysis state
@@ -235,15 +234,6 @@ export default function DerivPage() {
   const [accumSymbol, setAccumSymbol] = useState("1HZ10V");
   const [accumGrowth, setAccumGrowth] = useState(0.03);
   const [accumStake, setAccumStake] = useState("10");
-
-  // ── Dual Strike
-  const [dualBarrier, setDualBarrier] = useState("4");
-  const [dualStake, setDualStake] = useState("1");
-  const [dualBuying, setDualBuying] = useState(false);
-  const [dualAutoEnabled, setDualAutoEnabled] = useState(false);
-  const [dualResults, setDualResults] = useState({ rounds: 0, pnl: 0 });
-  const dualFiringRef = useRef(false);
-  const dualAutoRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // ── M 1:1 RR Auto Bot
   const [botEnabled, setBotEnabled] = useState(false);
@@ -323,19 +313,6 @@ export default function DerivPage() {
     const dir = hybridPrediction === "HIGHER" ? "higher" : "lower";
     buyHybrid(dir);
   }, [hybridMoves]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // ── Dual Strike auto interval
-  useEffect(() => {
-    dualAutoRef.current = null;
-    if (!dualAutoEnabled || deriv.status !== "authorized") return;
-    const id = setInterval(() => {
-      if (!dualFiringRef.current && deriv.status === "authorized") {
-        handleDualTrade();
-      }
-    }, 5000);
-    dualAutoRef.current = id;
-    return () => clearInterval(id);
-  }, [dualAutoEnabled, deriv.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Bot enabled ref sync
   useEffect(() => { botEnabledRef.current = botEnabled; }, [botEnabled]);
@@ -461,31 +438,6 @@ export default function DerivPage() {
     }
   }, [deriv, accumStake, accumGrowth, accumSymbol]);
 
-  const handleDualTrade = useCallback(async () => {
-    if (dualFiringRef.current || deriv.status !== "authorized") return;
-    dualFiringRef.current = true;
-    setDualBuying(true);
-    try {
-      const stake = parseFloat(dualStake) || 1;
-      const base = {
-        amount: stake, basis: "stake",
-        currency: deriv.balance?.currency || "USD",
-        duration: 1, duration_unit: "t",
-        symbol: digitSymbol,
-      };
-      const [over, under] = await Promise.all([
-        deriv.buyContract({ ...base, contract_type: "DIGITOVER",  barrier: dualBarrier }, stake),
-        deriv.buyContract({ ...base, contract_type: "DIGITUNDER", barrier: dualBarrier }, stake),
-      ]);
-      showToast(`Dual Strike placed: OVER #${over.contract_id} + UNDER #${under.contract_id}`);
-      setDualResults(prev => ({ rounds: prev.rounds + 1, pnl: prev.pnl }));
-    } catch (e) {
-      showToast(String(e), "error");
-    } finally {
-      dualFiringRef.current = false;
-      setDualBuying(false);
-    }
-  }, [deriv, dualStake, dualBarrier, digitSymbol]);
 
   const handleRunNTrades = useCallback(async () => {
     if (tradesRunning || deriv.status !== "authorized") return;
@@ -1249,63 +1201,6 @@ export default function DerivPage() {
                   {buying ? <RefreshCw size={14} className="animate-spin" /> : <Play size={14} />}
                   Start Accumulator · {accumGrowth * 100}% Growth
                 </button>
-              </div>
-              <RecentTradesPanel deriv={deriv} fmtCur={fmtCur} showToast={showToast} />
-            </div>
-          )}
-
-          {/* ─── DUAL STRIKE PANEL ─────────────────── */}
-          {activeStrategy === "dualstrike" && (
-            <div className="p-4 space-y-4 max-w-lg mx-auto">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-amber-500/20 flex items-center justify-center">
-                  <Layers size={16} className="text-amber-400" />
-                </div>
-                <div>
-                  <h2 className="text-base font-bold text-white">Dual Strike</h2>
-                  <p className="text-[10px] text-gray-400">Simultaneous Over + Under hedging</p>
-                </div>
-              </div>
-              <div className={cardClass + " space-y-3"}>
-                <div>
-                  <label className="text-[10px] text-gray-400 block mb-1.5">Market</label>
-                  <select className={selectClass} value={digitSymbol} onChange={e => setDigitSymbol(e.target.value)}>
-                    {DIGIT_SYMBOLS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
-                  </select>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-[10px] text-gray-400 block mb-1.5">Barrier Digit</label>
-                    <select className={selectClass} value={dualBarrier} onChange={e => setDualBarrier(e.target.value)}>
-                      {Array.from({ length: 10 }, (_, i) => <option key={i} value={String(i)}>{i}</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-[10px] text-gray-400 block mb-1.5">Stake Each ($)</label>
-                    <Input className="bg-white/5 border-white/10 text-white h-9" value={dualStake} onChange={e => setDualStake(e.target.value)} type="number" min={0.35} step={0.35} />
-                  </div>
-                </div>
-                <button
-                  className={`${btnBase} bg-amber-500 hover:bg-amber-400 text-black`}
-                  onClick={handleDualTrade}
-                  disabled={!isAuthorized || dualBuying}
-                >
-                  {dualBuying ? <RefreshCw size={14} className="animate-spin" /> : <Layers size={14} />}
-                  Place OVER + UNDER · ${(parseFloat(dualStake) * 2 || 2).toFixed(2)} total
-                </button>
-                <div className="flex items-center justify-between">
-                  <span className="text-xs text-gray-400">Auto (every 5s)</span>
-                  <button onClick={() => setDualAutoEnabled(v => !v)}>
-                    {dualAutoEnabled
-                      ? <ToggleRight size={24} className="text-amber-400" />
-                      : <ToggleLeft size={24} className="text-gray-600" />}
-                  </button>
-                </div>
-                {dualResults.rounds > 0 && (
-                  <div className="text-xs text-gray-400 bg-white/5 rounded-lg p-2 text-center">
-                    Rounds: {dualResults.rounds} · Session P&L: <span className={dualResults.pnl >= 0 ? "text-emerald-400" : "text-red-400"}>{fmtCur(dualResults.pnl)}</span>
-                  </div>
-                )}
               </div>
               <RecentTradesPanel deriv={deriv} fmtCur={fmtCur} showToast={showToast} />
             </div>
