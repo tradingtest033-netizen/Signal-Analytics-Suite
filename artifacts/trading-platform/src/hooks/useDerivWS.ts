@@ -11,6 +11,15 @@ export interface DerivBalance {
   balance: number;
   currency: string;
   loginid: string;
+  account_type?: string;
+  is_virtual?: boolean;
+}
+
+export interface DerivAccount {
+  loginid: string;
+  is_virtual: number;
+  currency: string;
+  token: string;
 }
 
 export interface DerivProposal {
@@ -56,12 +65,19 @@ export interface DerivTrade {
 
 type DerivWSStatus = "disconnected" | "connecting" | "connected" | "authorized" | "error";
 
+function getLastDigit(quote: number): number {
+  const str = quote.toFixed(5);
+  return parseInt(str[str.length - 1]);
+}
+
 export function useDerivWS() {
   const ws = useRef<WebSocket | null>(null);
   const [status, setStatus] = useState<DerivWSStatus>("disconnected");
   const [error, setError] = useState<string | null>(null);
   const [balance, setBalance] = useState<DerivBalance | null>(null);
+  const [accounts, setAccounts] = useState<DerivAccount[]>([]);
   const [ticks, setTicks] = useState<Record<string, DerivTick>>({});
+  const [tickHistory, setTickHistory] = useState<Record<string, number[]>>({});
   const [openContracts, setOpenContracts] = useState<DerivContract[]>([]);
   const [recentTrades, setRecentTrades] = useState<DerivTrade[]>([]);
   const pendingCallbacks = useRef<Map<string, (msg: Record<string, unknown>) => void>>(new Map());
@@ -86,7 +102,6 @@ export function useDerivWS() {
     const msgType = msg.msg_type as string;
     const reqIdStr = String(msg.req_id);
 
-    // Resolve pending callback
     if (pendingCallbacks.current.has(reqIdStr)) {
       const cb = pendingCallbacks.current.get(reqIdStr)!;
       pendingCallbacks.current.delete(reqIdStr);
@@ -101,13 +116,23 @@ export function useDerivWS() {
 
     if (msgType === "authorize") {
       const auth = msg.authorize as Record<string, unknown>;
+      const isVirtual = !!(auth.is_virtual);
       setStatus("authorized");
       setBalance({
         balance: (auth.balance as number) || 0,
         currency: (auth.currency as string) || "USD",
         loginid: (auth.loginid as string) || "",
+        account_type: isVirtual ? "demo" : "real",
+        is_virtual: isVirtual,
       });
       setError(null);
+      const accountList = (auth.account_list as Record<string, unknown>[]) || [];
+      setAccounts(accountList.map(a => ({
+        loginid: a.loginid as string,
+        is_virtual: a.is_virtual as number,
+        currency: a.currency as string,
+        token: a.token as string,
+      })));
     }
 
     if (msgType === "balance") {
@@ -117,15 +142,22 @@ export function useDerivWS() {
 
     if (msgType === "tick") {
       const tick = msg.tick as Record<string, unknown>;
+      const symbol = tick.symbol as string;
+      const quote = tick.quote as number;
+      const lastDigit = getLastDigit(quote);
       setTicks(prev => ({
         ...prev,
-        [tick.symbol as string]: {
-          symbol: tick.symbol as string,
-          quote: tick.quote as number,
+        [symbol]: {
+          symbol,
+          quote,
           epoch: tick.epoch as number,
           pip_size: tick.pip_size as number,
         },
       }));
+      setTickHistory(prev => {
+        const existing = prev[symbol] || [];
+        return { ...prev, [symbol]: [...existing, lastDigit].slice(-100) };
+      });
     }
 
     if (msgType === "portfolio") {
@@ -158,7 +190,7 @@ export function useDerivWS() {
             current_value: poc.bid_price as number,
             profit: poc.profit as number,
             profit_percentage: poc.profit_percentage as number,
-            status: poc.status as string || "open",
+            status: (poc.status as string) || "open",
             entry_spot: poc.entry_spot as number,
             current_spot: poc.current_spot as number,
             is_sold: false,
@@ -209,7 +241,6 @@ export function useDerivWS() {
 
   const connect = useCallback(async () => {
     if (ws.current && ws.current.readyState !== WebSocket.CLOSED) return;
-
     try {
       const res = await fetch("/api/deriv/session");
       const config = await res.json();
@@ -228,7 +259,7 @@ export function useDerivWS() {
           if (msg.error) {
             const errMsg = (msg.error as Record<string, unknown>).message as string;
             const hint = errMsg?.includes("validation") || errMsg?.includes("authorize")
-              ? `${errMsg}. Please ensure your DERIV_API_TOKEN is a valid API token from deriv.com → Account Settings → API Token (needs Read + Trade permissions).`
+              ? `${errMsg}. Please ensure your DERIV_API_TOKEN is valid — get it from deriv.com → Account Settings → API Token (needs Read + Trade permissions).`
               : errMsg;
             setError(hint);
             setStatus("error");
@@ -243,17 +274,34 @@ export function useDerivWS() {
         ws.current = null;
         tickSubscriptions.current.clear();
       };
-    } catch (e) {
+    } catch {
       setError("Failed to fetch session config");
       setStatus("error");
     }
   }, [send, handleMessage]);
+
+  const switchAccount = useCallback((token: string) => {
+    if (!token) return;
+    tickSubscriptions.current.clear();
+    setTicks({});
+    setTickHistory({});
+    setOpenContracts([]);
+    setRecentTrades([]);
+    setBalance(null);
+    send({ authorize: token }, (msg) => {
+      if (msg.error) {
+        const errMsg = (msg.error as Record<string, unknown>).message as string;
+        setError(`Account switch failed: ${errMsg}`);
+      }
+    });
+  }, [send]);
 
   const disconnect = useCallback(() => {
     ws.current?.close();
     ws.current = null;
     setStatus("disconnected");
     setBalance(null);
+    setAccounts([]);
     tickSubscriptions.current.clear();
   }, []);
 
@@ -298,7 +346,6 @@ export function useDerivWS() {
         if (msg.error) return reject((msg.error as Record<string, unknown>).message);
         const buy = msg.buy as Record<string, unknown>;
         resolve({ contract_id: buy.contract_id as number, buy_price: buy.buy_price as number });
-        // Subscribe to open contract updates
         send({ proposal_open_contract: 1, contract_id: buy.contract_id, subscribe: 1 });
       });
     });
@@ -313,13 +360,11 @@ export function useDerivWS() {
     });
   }, [send]);
 
-  // Auto-connect on mount
   useEffect(() => {
     connect();
     return () => { ws.current?.close(); };
   }, [connect]);
 
-  // After authorized, subscribe to balance and load portfolio
   useEffect(() => {
     if (status === "authorized") {
       subscribeBalance();
@@ -332,11 +377,14 @@ export function useDerivWS() {
     status,
     error,
     balance,
+    accounts,
     ticks,
+    tickHistory,
     openContracts,
     recentTrades,
     connect,
     disconnect,
+    switchAccount,
     subscribeTicks,
     getProposal,
     buyContract,
