@@ -9,7 +9,8 @@ import {
   Menu,
   Bell,
   Search,
-  Radio
+  Radio,
+  Settings2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,6 +29,7 @@ export function Layout({ children }: LayoutProps) {
     { href: "/backtest", label: "Backtesting", icon: FlaskConical },
     { href: "/performance", label: "Performance", icon: Activity },
     { href: "/deriv", label: "Deriv Trading", icon: Radio },
+    { href: "/settings", label: "Settings", icon: Settings2 },
   ];
 
   return (
@@ -87,7 +89,9 @@ export function Layout({ children }: LayoutProps) {
                 <p className="text-xs text-muted-foreground truncate">Live Trading</p>
               </div>
             </div>
-            <Button variant="outline" className="w-full h-8 text-xs border-white/10 hover:bg-white/10">Settings</Button>
+            <Link href="/settings">
+              <Button variant="outline" className="w-full h-8 text-xs border-white/10 hover:bg-white/10">Settings</Button>
+            </Link>
           </div>
         </div>
       </aside>

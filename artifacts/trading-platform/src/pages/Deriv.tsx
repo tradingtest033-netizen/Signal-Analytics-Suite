@@ -75,6 +75,37 @@ function LastDigitDisplay({ quote }: { quote: number }) {
   );
 }
 
+function ConfidenceGauge({ value, signal }: { value: number; signal: string }) {
+  const color = signal === "EVEN" ? "#22d3ee" : signal === "ODD" ? "#a78bfa" : "#52525b";
+  const label = signal === "EVEN" ? "EVEN" : signal === "ODD" ? "ODD" : "HOLD";
+  const r = 36;
+  const circ = 2 * Math.PI * r;
+  const dash = (value / 100) * circ;
+
+  return (
+    <div className="flex flex-col items-center gap-1">
+      <svg width="96" height="96" viewBox="0 0 96 96">
+        <circle cx="48" cy="48" r={r} fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="8" />
+        <motion.circle
+          cx="48" cy="48" r={r}
+          fill="none"
+          stroke={color}
+          strokeWidth="8"
+          strokeLinecap="round"
+          strokeDasharray={`${circ}`}
+          initial={{ strokeDashoffset: circ }}
+          animate={{ strokeDashoffset: circ - dash }}
+          transition={{ duration: 0.5, ease: "easeOut" }}
+          transform="rotate(-90 48 48)"
+          style={{ filter: `drop-shadow(0 0 6px ${color}60)` }}
+        />
+        <text x="48" y="44" textAnchor="middle" fill="white" fontSize="16" fontWeight="bold" fontFamily="monospace">{value}%</text>
+        <text x="48" y="58" textAnchor="middle" fill={color} fontSize="9" fontWeight="bold" fontFamily="monospace">{label}</text>
+      </svg>
+    </div>
+  );
+}
+
 function ConfidenceBar({ value, signal }: { value: number; signal: string }) {
   const color = signal === "EVEN"
     ? "bg-cyan-400"
@@ -536,7 +567,8 @@ export default function DerivPage() {
 
               {/* AI Signal Panel — only on digits tab */}
               {activeTab === "digits" && (
-                <div className="glass-card p-4 rounded-2xl border border-border/30 space-y-3">
+                <div className="glass-card p-4 rounded-2xl border border-border/30 space-y-4">
+                  {/* Header */}
                   <div className="flex items-center justify-between">
                     <h3 className="font-display font-bold text-foreground flex items-center gap-2 text-sm">
                       <Sparkles className="w-4 h-4 text-primary" /> AI Signal
@@ -544,44 +576,70 @@ export default function DerivPage() {
                     <SignalBadge signal={signal.signal} confidence={signal.confidence} />
                   </div>
 
-                  <div className="space-y-1.5">
-                    <div className="flex justify-between text-xs text-muted-foreground">
-                      <span>Confidence</span>
-                      <span className="font-mono font-bold text-foreground">{signal.confidence}%</span>
-                    </div>
-                    <ConfidenceBar value={signal.confidence} signal={signal.signal} />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2 text-center">
-                    <div className="bg-cyan-500/10 border border-cyan-500/20 rounded-lg py-2">
-                      <p className="text-xs text-muted-foreground">Even</p>
-                      <p className="text-sm font-mono font-bold text-cyan-400">{signal.evenPct.toFixed(1)}%</p>
-                      <p className="text-xs text-muted-foreground">{signal.evenCount} ticks</p>
-                    </div>
-                    <div className="bg-violet-500/10 border border-violet-500/20 rounded-lg py-2">
-                      <p className="text-xs text-muted-foreground">Odd</p>
-                      <p className="text-sm font-mono font-bold text-violet-400">{signal.oddPct.toFixed(1)}%</p>
-                      <p className="text-xs text-muted-foreground">{signal.oddCount} ticks</p>
+                  {/* Confidence Gauge + Even/Odd */}
+                  <div className="flex items-center gap-3">
+                    <ConfidenceGauge value={signal.confidence} signal={signal.signal} />
+                    <div className="flex-1 space-y-2">
+                      <div className="bg-cyan-500/10 border border-cyan-500/20 rounded-xl p-2.5 text-center">
+                        <p className="text-[10px] text-muted-foreground uppercase tracking-wide">Even</p>
+                        <p className="text-lg font-mono font-bold text-cyan-400">{signal.evenPct.toFixed(1)}%</p>
+                        <p className="text-[10px] text-muted-foreground">{signal.evenCount} ticks</p>
+                      </div>
+                      <div className="bg-violet-500/10 border border-violet-500/20 rounded-xl p-2.5 text-center">
+                        <p className="text-[10px] text-muted-foreground uppercase tracking-wide">Odd</p>
+                        <p className="text-lg font-mono font-bold text-violet-400">{signal.oddPct.toFixed(1)}%</p>
+                        <p className="text-[10px] text-muted-foreground">{signal.oddCount} ticks</p>
+                      </div>
                     </div>
                   </div>
 
-                  {/* Digit heat map */}
+                  {/* Digit frequency grid */}
                   <div>
-                    <p className="text-xs text-muted-foreground mb-1.5">Last-digit distribution ({signal.sampleSize} ticks)</p>
-                    <div className="flex gap-1">
+                    <p className="text-[10px] text-muted-foreground uppercase tracking-wide mb-2">
+                      Last-digit distribution ({signal.sampleSize} ticks)
+                    </p>
+                    <div className="grid grid-cols-5 gap-1.5">
                       {signal.digitFreq.map(df => {
                         const intensity = Math.min(1, df.pct / 20);
                         const isHot = df.digit === signal.hotDigit;
+                        const isCold = df.digit === signal.coldDigit;
+                        const bg = df.isEven
+                          ? `rgba(34,211,238,${0.08 + intensity * 0.22})`
+                          : `rgba(167,139,250,${0.08 + intensity * 0.22})`;
+                        const border = isHot
+                          ? "border-orange-400/60"
+                          : isCold
+                          ? "border-sky-500/40"
+                          : df.isEven
+                          ? "border-cyan-500/20"
+                          : "border-violet-500/20";
                         return (
-                          <div key={df.digit} className="flex-1 flex flex-col items-center gap-0.5">
-                            <div
-                              className={`w-full rounded-sm transition-all ${df.isEven ? "bg-cyan-500" : "bg-violet-500"} ${isHot ? "ring-1 ring-white/40" : ""}`}
-                              style={{ height: `${8 + intensity * 24}px`, opacity: 0.3 + intensity * 0.7 }}
-                            />
-                            <span className="text-[9px] text-muted-foreground font-mono">{df.digit}</span>
+                          <div
+                            key={df.digit}
+                            className={`relative rounded-xl border ${border} flex flex-col items-center justify-center py-2 transition-all`}
+                            style={{ background: bg }}
+                          >
+                            {isHot && (
+                              <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-orange-400 shadow-[0_0_6px_rgba(251,146,60,0.8)]" />
+                            )}
+                            {isCold && !isHot && (
+                              <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-sky-400" />
+                            )}
+                            <span className={`text-base font-mono font-bold ${df.isEven ? "text-cyan-300" : "text-violet-300"}`}>
+                              {df.digit}
+                            </span>
+                            <span className="text-[10px] font-mono text-muted-foreground mt-0.5">
+                              {df.pct.toFixed(0)}%
+                            </span>
                           </div>
                         );
                       })}
+                    </div>
+                    <div className="flex items-center gap-3 mt-2 text-[10px] text-muted-foreground">
+                      <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-orange-400 inline-block" /> Hottest</span>
+                      <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-sky-400 inline-block" /> Coldest</span>
+                      <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-cyan-400 inline-block" /> Even</span>
+                      <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-violet-400 inline-block" /> Odd</span>
                     </div>
                   </div>
 
