@@ -1,6 +1,7 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Layout } from "@/components/Layout";
 import { useDerivWS } from "@/hooks/useDerivWS";
+import { useDigitSignal } from "@/hooks/useDigitSignal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -8,8 +9,9 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Wifi, WifiOff, RefreshCw, TrendingUp, TrendingDown, DollarSign,
-  Play, X, ChevronDown, AlertCircle, CheckCircle2, Clock, Zap
+  Wifi, WifiOff, RefreshCw, TrendingUp, DollarSign,
+  Play, X, AlertCircle, CheckCircle2, Clock, Zap,
+  Sparkles, FlaskConical, ToggleLeft, ToggleRight, ArrowUp, ArrowDown, Minus,
 } from "lucide-react";
 
 const DIGIT_SYMBOLS = [
@@ -45,6 +47,8 @@ const GROWTH_RATES = [
   { label: "5%", value: 0.05 },
 ];
 
+const FUSION_THRESHOLDS = [55, 60, 65, 70, 75, 80];
+
 type TradeTab = "digits" | "accumulators";
 
 function StatusDot({ status }: { status: string }) {
@@ -70,13 +74,53 @@ function LastDigitDisplay({ quote }: { quote: number }) {
   );
 }
 
+function ConfidenceBar({ value, signal }: { value: number; signal: string }) {
+  const color = signal === "EVEN"
+    ? "bg-cyan-400"
+    : signal === "ODD"
+    ? "bg-violet-400"
+    : "bg-zinc-500";
+  return (
+    <div className="w-full h-2 bg-secondary/60 rounded-full overflow-hidden">
+      <motion.div
+        className={`h-full rounded-full ${color}`}
+        initial={{ width: 0 }}
+        animate={{ width: `${value}%` }}
+        transition={{ duration: 0.4, ease: "easeOut" }}
+      />
+    </div>
+  );
+}
+
+function SignalBadge({ signal, confidence }: { signal: string; confidence: number }) {
+  if (signal === "NEUTRAL" || confidence < 25) {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800/60 border border-zinc-700/40 text-zinc-400 text-xs font-bold">
+        <Minus className="w-3.5 h-3.5" /> HOLD
+      </span>
+    );
+  }
+  if (signal === "EVEN") {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500/15 border border-cyan-500/30 text-cyan-400 text-xs font-bold">
+        <ArrowUp className="w-3.5 h-3.5" /> BUY EVEN
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-500/15 border border-violet-500/30 text-violet-400 text-xs font-bold">
+      <ArrowDown className="w-3.5 h-3.5" /> BUY ODD
+    </span>
+  );
+}
+
 export default function DerivPage() {
   const deriv = useDerivWS();
   const [activeTab, setActiveTab] = useState<TradeTab>("digits");
 
   // Digits state
   const [digitSymbol, setDigitSymbol] = useState("R_10");
-  const [digitType, setDigitType] = useState("DIGITMATCH");
+  const [digitType, setDigitType] = useState("DIGITEVEN");
   const [digitBarrier, setDigitBarrier] = useState("5");
   const [digitStake, setDigitStake] = useState("1");
 
@@ -84,6 +128,12 @@ export default function DerivPage() {
   const [accumSymbol, setAccumSymbol] = useState("1HZ10V");
   const [accumGrowth, setAccumGrowth] = useState(0.03);
   const [accumStake, setAccumStake] = useState("10");
+
+  // Fusion mode
+  const [fusionEnabled, setFusionEnabled] = useState(false);
+  const [fusionThreshold, setFusionThreshold] = useState(65);
+  const [fusionBuying, setFusionBuying] = useState(false);
+  const [fusionStake, setFusionStake] = useState("1");
 
   const [proposal, setProposal] = useState<{ ask_price: number; payout: number } | null>(null);
   const [loadingProposal, setLoadingProposal] = useState(false);
@@ -95,7 +145,11 @@ export default function DerivPage() {
     setTimeout(() => setToast(null), 4000);
   };
 
-  // Subscribe ticks for selected symbols
+  // Signal engine
+  const history = deriv.tickHistory[digitSymbol] || [];
+  const signal = useDigitSignal(history, fusionThreshold);
+
+  // Subscribe ticks
   useEffect(() => {
     if (deriv.status !== "authorized") return;
     deriv.subscribeTicks(digitSymbol);
@@ -106,7 +160,7 @@ export default function DerivPage() {
     deriv.subscribeTicks(accumSymbol);
   }, [deriv.status, accumSymbol]);
 
-  // Auto-fetch proposal
+  // Auto-fetch proposal for digits
   useEffect(() => {
     if (deriv.status !== "authorized" || activeTab !== "digits") return;
     const needsBarrier = ["DIGITMATCH", "DIGITOVER", "DIGITUNDER", "DIGITDIFF"].includes(digitType);
@@ -128,6 +182,7 @@ export default function DerivPage() {
       .finally(() => setLoadingProposal(false));
   }, [deriv.status, activeTab, digitSymbol, digitType, digitBarrier, digitStake]);
 
+  // Auto-fetch proposal for accumulators
   useEffect(() => {
     if (deriv.status !== "authorized" || activeTab !== "accumulators") return;
     setLoadingProposal(true);
@@ -145,6 +200,12 @@ export default function DerivPage() {
       .catch(() => setProposal(null))
       .finally(() => setLoadingProposal(false));
   }, [deriv.status, activeTab, accumSymbol, accumGrowth, accumStake]);
+
+  // Auto-recommend digit type based on signal
+  useEffect(() => {
+    if (signal.signal === "EVEN" && signal.strength !== "none") setDigitType("DIGITEVEN");
+    else if (signal.signal === "ODD" && signal.strength !== "none") setDigitType("DIGITODD");
+  }, [signal.signal, signal.strength]);
 
   const handleBuyDigit = async () => {
     setBuying(true);
@@ -189,6 +250,31 @@ export default function DerivPage() {
     }
   };
 
+  // Fusion: buy both EVEN and ODD simultaneously
+  const handleFusionTrade = useCallback(async () => {
+    if (!signal.fusionReady || fusionBuying) return;
+    setFusionBuying(true);
+    const stake = parseFloat(fusionStake) || 1;
+    const baseParams = {
+      basis: "stake",
+      currency: deriv.balance?.currency || "USD",
+      duration: 1,
+      duration_unit: "t",
+      symbol: digitSymbol,
+    };
+    try {
+      const [even, odd] = await Promise.all([
+        deriv.buyContract({ ...baseParams, amount: stake, contract_type: "DIGITEVEN" }, stake),
+        deriv.buyContract({ ...baseParams, amount: stake, contract_type: "DIGITODD" }, stake),
+      ]);
+      showToast(`Fusion trade placed — EVEN #${even.contract_id} + ODD #${odd.contract_id}`);
+    } catch (e) {
+      showToast(`Fusion failed: ${String(e)}`, "error");
+    } finally {
+      setFusionBuying(false);
+    }
+  }, [signal.fusionReady, fusionBuying, fusionStake, digitSymbol, deriv]);
+
   const handleSell = async (contractId: number) => {
     try {
       await deriv.sellContract(contractId);
@@ -201,24 +287,55 @@ export default function DerivPage() {
   const currentTick = activeTab === "digits" ? deriv.ticks[digitSymbol] : deriv.ticks[accumSymbol];
   const needsBarrier = ["DIGITMATCH", "DIGITOVER", "DIGITUNDER", "DIGITDIFF"].includes(digitType);
 
+  const demoAccount = deriv.accounts.find(a => a.is_virtual === 1);
+  const realAccount = deriv.accounts.find(a => a.is_virtual === 0);
+  const isDemo = deriv.balance?.is_virtual;
+
+  const totalPnl = deriv.recentTrades.reduce((sum, t) => sum + (t.profit || 0), 0);
+  const winCount = deriv.recentTrades.filter(t => t.status === "won").length;
+  const winRate = deriv.recentTrades.length > 0 ? Math.round((winCount / deriv.recentTrades.length) * 100) : 0;
+
   return (
     <Layout>
-      <div className="space-y-6 max-w-7xl mx-auto">
+      <div className="space-y-5 max-w-7xl mx-auto">
+
         {/* Header */}
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
             <h1 className="text-3xl font-display font-bold text-foreground flex items-center gap-3">
               <Zap className="w-8 h-8 text-primary" />
               Deriv Trading
             </h1>
-            <p className="text-muted-foreground mt-1">Live signals on Digits &amp; Accumulators</p>
+            <p className="text-muted-foreground mt-0.5">AI-powered Digits &amp; Accumulators</p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 flex-wrap">
+            {/* Demo / Real Toggle */}
+            {deriv.status === "authorized" && deriv.accounts.length > 1 && (
+              <div className="flex items-center gap-1 p-1 bg-secondary/40 border border-border/30 rounded-xl">
+                <button
+                  onClick={() => demoAccount && deriv.switchAccount(demoAccount.token)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${isDemo ? "bg-yellow-500/20 text-yellow-400 border border-yellow-500/30" : "text-muted-foreground hover:text-foreground"}`}
+                >
+                  DEMO
+                </button>
+                <button
+                  onClick={() => realAccount && deriv.switchAccount(realAccount.token)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${!isDemo ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30" : "text-muted-foreground hover:text-foreground"}`}
+                >
+                  REAL
+                </button>
+              </div>
+            )}
+
             <div className="flex items-center gap-2 px-3 py-2 bg-secondary/50 border border-border/50 rounded-xl text-sm">
               <StatusDot status={deriv.status} />
               <span className="capitalize font-medium">{deriv.status}</span>
+              {deriv.balance?.is_virtual && (
+                <Badge className="text-[10px] h-4 px-1.5 bg-yellow-500/20 text-yellow-400 border-yellow-500/30">DEMO</Badge>
+              )}
             </div>
-            {deriv.status === "disconnected" || deriv.status === "error" ? (
+
+            {(deriv.status === "disconnected" || deriv.status === "error") ? (
               <Button size="sm" onClick={deriv.connect} variant="outline" className="gap-2 border-white/10">
                 <Wifi className="w-4 h-4" /> Connect
               </Button>
@@ -242,39 +359,43 @@ export default function DerivPage() {
           </motion.div>
         )}
 
-        {/* Balance + Ticker Row */}
+        {/* Stats Row */}
         {deriv.status === "authorized" && (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="glass-card p-5 rounded-2xl border border-border/30">
-              <p className="text-xs text-muted-foreground mb-1 font-mono uppercase tracking-wider">Balance</p>
-              <div className="flex items-end gap-2">
-                <span className="text-2xl font-display font-bold text-foreground">
-                  {deriv.balance?.currency} {deriv.balance?.balance?.toFixed(2) ?? "—"}
-                </span>
-              </div>
-              <p className="text-xs text-muted-foreground mt-1">{deriv.balance?.loginid}</p>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="glass-card p-4 rounded-2xl border border-border/30">
+              <p className="text-xs text-muted-foreground font-mono uppercase tracking-wider mb-1">Balance</p>
+              <p className="text-xl font-display font-bold text-foreground">
+                {deriv.balance?.currency} {deriv.balance?.balance?.toFixed(2) ?? "—"}
+              </p>
+              <p className="text-xs text-muted-foreground mt-0.5">{deriv.balance?.loginid}</p>
             </div>
-            <div className="glass-card p-5 rounded-2xl border border-border/30">
-              <p className="text-xs text-muted-foreground mb-1 font-mono uppercase tracking-wider">Open Contracts</p>
-              <span className="text-2xl font-display font-bold text-foreground">{deriv.openContracts.length}</span>
-              <p className="text-xs text-muted-foreground mt-1">Active positions</p>
+            <div className="glass-card p-4 rounded-2xl border border-border/30">
+              <p className="text-xs text-muted-foreground font-mono uppercase tracking-wider mb-1">Open</p>
+              <p className="text-xl font-display font-bold text-foreground">{deriv.openContracts.length}</p>
+              <p className="text-xs text-muted-foreground mt-0.5">Active contracts</p>
             </div>
-            <div className="glass-card p-5 rounded-2xl border border-border/30">
-              <p className="text-xs text-muted-foreground mb-1 font-mono uppercase tracking-wider">Recent Trades</p>
-              <span className="text-2xl font-display font-bold text-foreground">{deriv.recentTrades.length}</span>
-              <p className="text-xs text-muted-foreground mt-1">In history</p>
+            <div className="glass-card p-4 rounded-2xl border border-border/30">
+              <p className="text-xs text-muted-foreground font-mono uppercase tracking-wider mb-1">Win Rate</p>
+              <p className={`text-xl font-display font-bold ${winRate >= 50 ? "text-emerald-400" : "text-red-400"}`}>{winRate}%</p>
+              <p className="text-xs text-muted-foreground mt-0.5">{winCount}/{deriv.recentTrades.length} trades</p>
+            </div>
+            <div className="glass-card p-4 rounded-2xl border border-border/30">
+              <p className="text-xs text-muted-foreground font-mono uppercase tracking-wider mb-1">Session P&amp;L</p>
+              <p className={`text-xl font-display font-bold ${totalPnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+                {totalPnl >= 0 ? "+" : ""}{totalPnl.toFixed(2)}
+              </p>
+              <p className="text-xs text-muted-foreground mt-0.5">{deriv.balance?.currency}</p>
             </div>
           </div>
         )}
 
+        {/* Not connected */}
         {deriv.status !== "authorized" && !deriv.error && (
           <div className="flex flex-col items-center justify-center py-16 text-center">
             <div className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-4 border border-primary/20">
-              {deriv.status === "connecting" ? (
-                <RefreshCw className="w-8 h-8 text-primary animate-spin" />
-              ) : (
-                <Wifi className="w-8 h-8 text-muted-foreground" />
-              )}
+              {deriv.status === "connecting"
+                ? <RefreshCw className="w-8 h-8 text-primary animate-spin" />
+                : <Wifi className="w-8 h-8 text-muted-foreground" />}
             </div>
             <h3 className="text-lg font-display font-bold text-foreground mb-1">
               {deriv.status === "connecting" ? "Connecting to Deriv..." : "Not connected to Deriv"}
@@ -282,15 +403,17 @@ export default function DerivPage() {
             <p className="text-sm text-muted-foreground max-w-sm">
               {deriv.status === "connecting"
                 ? "Establishing WebSocket connection and authorizing..."
-                : "Add your DERIV_API_TOKEN secret to connect. Get your token from deriv.com → Account → API Token."}
+                : "Add your DERIV_API_TOKEN secret then click Connect."}
             </p>
           </div>
         )}
 
         {deriv.status === "authorized" && (
-          <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-            {/* Trade Panel */}
+          <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
+
+            {/* LEFT: Trade Panel */}
             <div className="xl:col-span-1 space-y-4">
+
               {/* Tab selector */}
               <div className="flex gap-1 bg-secondary/40 p-1 rounded-xl border border-border/30">
                 {(["digits", "accumulators"] as TradeTab[]).map(tab => (
@@ -305,7 +428,7 @@ export default function DerivPage() {
                 ))}
               </div>
 
-              {/* Current tick display */}
+              {/* Live tick */}
               {currentTick && (
                 <div className="glass-card p-4 rounded-2xl border border-border/30">
                   <div className="flex items-center justify-between mb-2">
@@ -313,6 +436,64 @@ export default function DerivPage() {
                     <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
                   </div>
                   <LastDigitDisplay quote={currentTick.quote} />
+                  <p className="text-xs text-muted-foreground mt-1">{history.length} ticks collected</p>
+                </div>
+              )}
+
+              {/* AI Signal Panel — only on digits tab */}
+              {activeTab === "digits" && (
+                <div className="glass-card p-4 rounded-2xl border border-border/30 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-display font-bold text-foreground flex items-center gap-2 text-sm">
+                      <Sparkles className="w-4 h-4 text-primary" /> AI Signal
+                    </h3>
+                    <SignalBadge signal={signal.signal} confidence={signal.confidence} />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between text-xs text-muted-foreground">
+                      <span>Confidence</span>
+                      <span className="font-mono font-bold text-foreground">{signal.confidence}%</span>
+                    </div>
+                    <ConfidenceBar value={signal.confidence} signal={signal.signal} />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-center">
+                    <div className="bg-cyan-500/10 border border-cyan-500/20 rounded-lg py-2">
+                      <p className="text-xs text-muted-foreground">Even</p>
+                      <p className="text-sm font-mono font-bold text-cyan-400">{signal.evenPct.toFixed(1)}%</p>
+                      <p className="text-xs text-muted-foreground">{signal.evenCount} ticks</p>
+                    </div>
+                    <div className="bg-violet-500/10 border border-violet-500/20 rounded-lg py-2">
+                      <p className="text-xs text-muted-foreground">Odd</p>
+                      <p className="text-sm font-mono font-bold text-violet-400">{signal.oddPct.toFixed(1)}%</p>
+                      <p className="text-xs text-muted-foreground">{signal.oddCount} ticks</p>
+                    </div>
+                  </div>
+
+                  {/* Digit heat map */}
+                  <div>
+                    <p className="text-xs text-muted-foreground mb-1.5">Last-digit distribution ({signal.sampleSize} ticks)</p>
+                    <div className="flex gap-1">
+                      {signal.digitFreq.map(df => {
+                        const intensity = Math.min(1, df.pct / 20);
+                        const isHot = df.digit === signal.hotDigit;
+                        return (
+                          <div key={df.digit} className="flex-1 flex flex-col items-center gap-0.5">
+                            <div
+                              className={`w-full rounded-sm transition-all ${df.isEven ? "bg-cyan-500" : "bg-violet-500"} ${isHot ? "ring-1 ring-white/40" : ""}`}
+                              style={{ height: `${8 + intensity * 24}px`, opacity: 0.3 + intensity * 0.7 }}
+                            />
+                            <span className="text-[9px] text-muted-foreground font-mono">{df.digit}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-muted-foreground bg-secondary/30 rounded-lg p-2 leading-relaxed">
+                    {signal.recommendation}
+                  </p>
                 </div>
               )}
 
@@ -333,20 +514,32 @@ export default function DerivPage() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label className="text-xs text-muted-foreground">Contract Type</Label>
+                    <div className="flex items-center justify-between">
+                      <Label className="text-xs text-muted-foreground">Contract Type</Label>
+                      {signal.signal !== "NEUTRAL" && signal.confidence >= 25 && (
+                        <span className="text-[10px] text-primary font-semibold">AI recommends {signal.signal === "EVEN" ? "DIGITEVEN" : "DIGITODD"}</span>
+                      )}
+                    </div>
                     <div className="grid grid-cols-3 gap-1.5">
-                      {DIGIT_TYPES.map(dt => (
-                        <button
-                          key={dt.value}
-                          onClick={() => setDigitType(dt.value)}
-                          className={`py-2 px-2 rounded-lg text-xs font-semibold border transition-all text-center
-                            ${digitType === dt.value
-                              ? "bg-primary/20 border-primary/50 text-primary"
-                              : "border-border/30 text-muted-foreground hover:border-border"}`}
-                        >
-                          {dt.label}
-                        </button>
-                      ))}
+                      {DIGIT_TYPES.map(dt => {
+                        const isRecommended =
+                          (signal.signal === "EVEN" && dt.value === "DIGITEVEN" && signal.confidence >= 25) ||
+                          (signal.signal === "ODD" && dt.value === "DIGITODD" && signal.confidence >= 25);
+                        return (
+                          <button
+                            key={dt.value}
+                            onClick={() => setDigitType(dt.value)}
+                            className={`py-2 px-2 rounded-lg text-xs font-semibold border transition-all text-center relative
+                              ${digitType === dt.value
+                                ? "bg-primary/20 border-primary/50 text-primary"
+                                : "border-border/30 text-muted-foreground hover:border-border"}
+                              ${isRecommended ? "ring-1 ring-primary/40" : ""}`}
+                          >
+                            {dt.label}
+                            {isRecommended && <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-primary animate-pulse" />}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
 
@@ -356,18 +549,28 @@ export default function DerivPage() {
                         Digit ({DIGIT_TYPES.find(d => d.value === digitType)?.desc} this value)
                       </Label>
                       <div className="grid grid-cols-5 gap-1.5">
-                        {[0,1,2,3,4,5,6,7,8,9].map(d => (
-                          <button
-                            key={d}
-                            onClick={() => setDigitBarrier(String(d))}
-                            className={`py-2 rounded-lg text-sm font-mono font-bold border transition-all
-                              ${digitBarrier === String(d)
-                                ? "bg-primary text-primary-foreground border-primary"
-                                : "border-border/30 text-muted-foreground hover:border-primary/40"}`}
-                          >
-                            {d}
-                          </button>
-                        ))}
+                        {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => {
+                          const freq = signal.digitFreq[d];
+                          const isHot = d === signal.hotDigit;
+                          return (
+                            <button
+                              key={d}
+                              onClick={() => setDigitBarrier(String(d))}
+                              className={`py-2 rounded-lg text-sm font-mono font-bold border transition-all relative
+                                ${digitBarrier === String(d)
+                                  ? "bg-primary text-primary-foreground border-primary"
+                                  : "border-border/30 text-muted-foreground hover:border-primary/40"}`}
+                            >
+                              {d}
+                              {isHot && <span className="absolute -top-1 -right-1 w-1.5 h-1.5 rounded-full bg-orange-400" />}
+                              {freq && (
+                                <span className="absolute bottom-0.5 left-0 right-0 text-[7px] text-muted-foreground font-normal text-center">
+                                  {freq.pct.toFixed(0)}%
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
                   )}
@@ -384,7 +587,6 @@ export default function DerivPage() {
                     />
                   </div>
 
-                  {/* Proposal Preview */}
                   <div className="bg-secondary/40 rounded-xl p-3 border border-border/20 space-y-1.5">
                     <div className="flex justify-between text-xs">
                       <span className="text-muted-foreground">Potential payout</span>
@@ -408,7 +610,7 @@ export default function DerivPage() {
                     className="w-full h-11 font-bold text-sm bg-primary text-primary-foreground hover:bg-primary/90 gap-2"
                   >
                     {buying ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
-                    {buying ? "Placing..." : "Place Digit Trade"}
+                    {buying ? "Placing..." : `Place ${digitType.replace("DIGIT", "")} Trade`}
                   </Button>
                 </div>
               )}
@@ -420,7 +622,6 @@ export default function DerivPage() {
                   <p className="text-xs text-muted-foreground leading-relaxed">
                     Accumulates a fixed % profit per tick while the price stays within a boundary. Sell anytime.
                   </p>
-
                   <div className="space-y-1.5">
                     <Label className="text-xs text-muted-foreground">Symbol</Label>
                     <select
@@ -431,7 +632,6 @@ export default function DerivPage() {
                       {ACCUMULATOR_SYMBOLS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
                     </select>
                   </div>
-
                   <div className="space-y-1.5">
                     <Label className="text-xs text-muted-foreground">Growth Rate per Tick</Label>
                     <div className="flex gap-2">
@@ -449,7 +649,6 @@ export default function DerivPage() {
                       ))}
                     </div>
                   </div>
-
                   <div className="space-y-1.5">
                     <Label className="text-xs text-muted-foreground">Stake ({deriv.balance?.currency})</Label>
                     <Input
@@ -461,7 +660,6 @@ export default function DerivPage() {
                       className="bg-secondary/50 border-border/50 focus-visible:ring-primary/30 font-mono"
                     />
                   </div>
-
                   <div className="bg-secondary/40 rounded-xl p-3 border border-border/20 space-y-1.5">
                     <div className="flex justify-between text-xs">
                       <span className="text-muted-foreground">Initial value</span>
@@ -475,7 +673,6 @@ export default function DerivPage() {
                       <span className="font-mono text-emerald-400 font-bold">{(accumGrowth * 100).toFixed(0)}%</span>
                     </div>
                   </div>
-
                   <Button
                     onClick={handleBuyAccum}
                     disabled={buying || loadingProposal}
@@ -486,10 +683,107 @@ export default function DerivPage() {
                   </Button>
                 </div>
               )}
+
+              {/* Fusion Mode — digits only */}
+              {activeTab === "digits" && (
+                <div className={`rounded-2xl border p-4 space-y-3 transition-all ${fusionEnabled ? "bg-gradient-to-br from-violet-500/10 to-cyan-500/10 border-violet-500/30" : "glass-card border-border/30"}`}>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <FlaskConical className={`w-4 h-4 ${fusionEnabled ? "text-violet-400" : "text-muted-foreground"}`} />
+                      <h3 className={`font-display font-bold text-sm ${fusionEnabled ? "text-violet-300" : "text-foreground"}`}>
+                        Fusion Mode
+                      </h3>
+                      {fusionEnabled && (
+                        <Badge className="text-[10px] h-4 px-1.5 bg-violet-500/20 text-violet-400 border-violet-500/30">ACTIVE</Badge>
+                      )}
+                    </div>
+                    <button onClick={() => setFusionEnabled(v => !v)} className="text-muted-foreground hover:text-foreground transition-colors">
+                      {fusionEnabled
+                        ? <ToggleRight className="w-6 h-6 text-violet-400" />
+                        : <ToggleLeft className="w-6 h-6" />}
+                    </button>
+                  </div>
+
+                  {!fusionEnabled ? (
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      Trades both EVEN and ODD simultaneously at peak confidence. One side always wins — minimises variance at high-confidence moments.
+                    </p>
+                  ) : (
+                    <div className="space-y-3">
+                      <p className="text-xs text-violet-300/80 leading-relaxed">
+                        Fires automatically when confidence ≥ threshold on <span className="font-bold">{digitSymbol}</span>. Each side costs the stake below.
+                      </p>
+
+                      <div className="space-y-1.5">
+                        <Label className="text-xs text-muted-foreground">Min Confidence Threshold</Label>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {FUSION_THRESHOLDS.map(t => (
+                            <button
+                              key={t}
+                              onClick={() => setFusionThreshold(t)}
+                              className={`py-1.5 rounded-lg text-xs font-bold border transition-all
+                                ${fusionThreshold === t
+                                  ? "bg-violet-500/30 border-violet-500/50 text-violet-300"
+                                  : "border-border/30 text-muted-foreground hover:border-violet-500/30"}`}
+                            >
+                              {t}%
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <Label className="text-xs text-muted-foreground">Stake per side ({deriv.balance?.currency})</Label>
+                        <Input
+                          type="number"
+                          min="0.35"
+                          step="0.5"
+                          value={fusionStake}
+                          onChange={e => setFusionStake(e.target.value)}
+                          className="bg-secondary/50 border-violet-500/20 focus-visible:ring-violet-500/30 font-mono"
+                        />
+                      </div>
+
+                      {/* Fusion status */}
+                      <div className={`rounded-xl p-3 border text-xs space-y-1 ${signal.fusionReady ? "bg-violet-500/10 border-violet-500/30" : "bg-secondary/30 border-border/20"}`}>
+                        <div className="flex justify-between">
+                          <span className="text-muted-foreground">Current confidence</span>
+                          <span className={`font-mono font-bold ${signal.fusionReady ? "text-violet-300" : "text-muted-foreground"}`}>
+                            {signal.confidence}% / {fusionThreshold}%
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-muted-foreground">Status</span>
+                          <span className={`font-bold ${signal.fusionReady ? "text-emerald-400" : "text-zinc-500"}`}>
+                            {signal.fusionReady ? "READY TO FIRE" : "WAITING FOR SIGNAL"}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-muted-foreground">Total cost per round</span>
+                          <span className="font-mono text-foreground">{deriv.balance?.currency} {(parseFloat(fusionStake || "1") * 2).toFixed(2)}</span>
+                        </div>
+                      </div>
+
+                      <Button
+                        onClick={handleFusionTrade}
+                        disabled={!signal.fusionReady || fusionBuying}
+                        className={`w-full h-11 font-bold text-sm gap-2 transition-all ${signal.fusionReady
+                          ? "bg-gradient-to-r from-violet-600 to-cyan-600 hover:from-violet-500 hover:to-cyan-500 text-white shadow-lg shadow-violet-500/20"
+                          : "bg-secondary/50 text-muted-foreground cursor-not-allowed"}`}
+                      >
+                        {fusionBuying
+                          ? <><RefreshCw className="w-4 h-4 animate-spin" /> Placing Fusion...</>
+                          : <><Zap className="w-4 h-4" /> {signal.fusionReady ? "Fire Fusion Trade" : `Waiting (${signal.confidence}% / ${fusionThreshold}%)`}</>}
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
-            {/* Open Contracts + Trade History */}
-            <div className="xl:col-span-2 space-y-6">
+            {/* RIGHT: Open Contracts + History */}
+            <div className="xl:col-span-2 space-y-5">
+
               {/* Open Contracts */}
               <div className="glass-card rounded-2xl border border-border/30 overflow-hidden">
                 <div className="flex items-center justify-between px-5 py-4 border-b border-border/20">
@@ -558,7 +852,7 @@ export default function DerivPage() {
                 </div>
               </div>
 
-              {/* Recent Trades */}
+              {/* Trade History */}
               <div className="glass-card rounded-2xl border border-border/30 overflow-hidden">
                 <div className="flex items-center justify-between px-5 py-4 border-b border-border/20">
                   <h3 className="font-display font-bold text-foreground flex items-center gap-2">
@@ -597,7 +891,7 @@ export default function DerivPage() {
                               <td className="px-4 py-3 text-right font-mono text-foreground">${t.buy_price?.toFixed(2)}</td>
                               <td className="px-4 py-3 text-right font-mono text-foreground">{t.sell_price != null ? `$${t.sell_price.toFixed(2)}` : "—"}</td>
                               <td className={`px-5 py-3 text-right font-mono font-bold ${won ? "text-emerald-400" : "text-red-400"}`}>
-                                {t.profit != null ? `${won ? "+" : ""}$${t.profit.toFixed(2)}` : "—"}
+                                {won ? "+" : ""}{t.profit?.toFixed(2) ?? "—"}
                               </td>
                             </tr>
                           );
@@ -610,27 +904,27 @@ export default function DerivPage() {
             </div>
           </div>
         )}
-
-        {/* Toast */}
-        <AnimatePresence>
-          {toast && (
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 20 }}
-              className={`fixed bottom-6 right-6 flex items-center gap-3 px-4 py-3 rounded-xl shadow-xl text-sm font-medium z-50 border
-                ${toast.type === "success"
-                  ? "bg-emerald-950 border-emerald-500/30 text-emerald-200"
-                  : "bg-red-950 border-red-500/30 text-red-200"}`}
-            >
-              {toast.type === "success"
-                ? <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                : <AlertCircle className="w-4 h-4 text-red-400" />}
-              {toast.msg}
-            </motion.div>
-          )}
-        </AnimatePresence>
       </div>
+
+      {/* Toast */}
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            initial={{ opacity: 0, y: 40 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 40 }}
+            className={`fixed bottom-6 right-6 z-50 flex items-center gap-3 px-4 py-3 rounded-xl shadow-xl text-sm font-medium border
+              ${toast.type === "error"
+                ? "bg-destructive/90 text-destructive-foreground border-destructive"
+                : "bg-emerald-900/90 text-emerald-100 border-emerald-700/50 backdrop-blur"}`}
+          >
+            {toast.type === "error"
+              ? <AlertCircle className="w-4 h-4 flex-shrink-0" />
+              : <CheckCircle2 className="w-4 h-4 flex-shrink-0" />}
+            {toast.msg}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </Layout>
   );
 }
