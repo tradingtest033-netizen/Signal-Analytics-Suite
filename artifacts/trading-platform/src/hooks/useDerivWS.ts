@@ -70,8 +70,17 @@ function getLastDigit(quote: number): number {
   return parseInt(str[str.length - 1]);
 }
 
+const DERIV_SERVER = "wss://ws.derivws.com/websockets/v3";
+const APP_ID = 1089;
+const PING_INTERVAL = 25_000;
+const RECONNECT_DELAY = 3_000;
+
 export function useDerivWS() {
   const ws = useRef<WebSocket | null>(null);
+  const pingTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const intentionalClose = useRef(false);
+
   const [status, setStatus] = useState<DerivWSStatus>("disconnected");
   const [error, setError] = useState<string | null>(null);
   const [balance, setBalance] = useState<DerivBalance | null>(null);
@@ -80,10 +89,24 @@ export function useDerivWS() {
   const [tickHistory, setTickHistory] = useState<Record<string, number[]>>({});
   const [openContracts, setOpenContracts] = useState<DerivContract[]>([]);
   const [recentTrades, setRecentTrades] = useState<DerivTrade[]>([]);
+
   const pendingCallbacks = useRef<Map<string, (msg: Record<string, unknown>) => void>>(new Map());
   const reqId = useRef(1);
-  const sessionConfig = useRef<{ app_id: number; token: string; real_token: string | null; demo_token: string | null; server: string } | null>(null);
+  const sessionConfig = useRef<{
+    app_id: number;
+    token: string;
+    real_token: string | null;
+    demo_token: string | null;
+    server: string;
+  } | null>(null);
   const tickSubscriptions = useRef<Set<string>>(new Set());
+
+  const clearPing = () => {
+    if (pingTimer.current) { clearInterval(pingTimer.current); pingTimer.current = null; }
+  };
+  const clearReconnect = () => {
+    if (reconnectTimer.current) { clearTimeout(reconnectTimer.current); reconnectTimer.current = null; }
+  };
 
   const send = useCallback((payload: Record<string, unknown>, callback?: (msg: Record<string, unknown>) => void): string => {
     const id = String(reqId.current++);
@@ -94,6 +117,12 @@ export function useDerivWS() {
     }
     return id;
   }, []);
+
+  const resubscribeAllTicks = useCallback(() => {
+    tickSubscriptions.current.forEach(symbol => {
+      send({ ticks: symbol, subscribe: 1 });
+    });
+  }, [send]);
 
   const handleMessage = useCallback((raw: string) => {
     let msg: Record<string, unknown>;
@@ -110,7 +139,10 @@ export function useDerivWS() {
 
     if (msg.error) {
       const err = msg.error as Record<string, unknown>;
-      setError(String(err.message || "Unknown Deriv error"));
+      const code = err.code as string;
+      if (code !== "AlreadySubscribed") {
+        setError(String(err.message || "Unknown Deriv error"));
+      }
       return;
     }
 
@@ -133,6 +165,11 @@ export function useDerivWS() {
         currency: a.currency as string,
         token: a.token as string,
       })));
+      // Always refresh data + re-subscribe ticks on any authorization (initial or account switch)
+      send({ balance: 1, subscribe: 1 });
+      send({ portfolio: 1 });
+      send({ profit_table: 1, limit: 50, description: 1 });
+      resubscribeAllTicks();
     }
 
     if (msgType === "balance") {
@@ -147,16 +184,11 @@ export function useDerivWS() {
       const lastDigit = getLastDigit(quote);
       setTicks(prev => ({
         ...prev,
-        [symbol]: {
-          symbol,
-          quote,
-          epoch: tick.epoch as number,
-          pip_size: tick.pip_size as number,
-        },
+        [symbol]: { symbol, quote, epoch: tick.epoch as number, pip_size: tick.pip_size as number },
       }));
       setTickHistory(prev => {
         const existing = prev[symbol] || [];
-        return { ...prev, [symbol]: [...existing, lastDigit].slice(-100) };
+        return { ...prev, [symbol]: [...existing, lastDigit].slice(-200) };
       });
     }
 
@@ -177,12 +209,30 @@ export function useDerivWS() {
     if (msgType === "proposal_open_contract") {
       const poc = msg.proposal_open_contract as Record<string, unknown>;
       if (!poc) return;
-      setOpenContracts(prev => {
-        const cid = poc.contract_id as number;
-        const updated = prev.filter(c => c.contract_id !== cid);
-        const isSold = !!(poc.is_sold);
-        if (!isSold) {
-          updated.push({
+      const cid = poc.contract_id as number;
+      const isSold = !!(poc.is_sold);
+
+      if (isSold) {
+        const profit = poc.profit as number;
+        const newTrade: DerivTrade = {
+          transaction_id: poc.transaction_ids
+            ? (poc.transaction_ids as Record<string, number>).sell || 0
+            : 0,
+          contract_id: cid,
+          contract_type: poc.contract_type as string,
+          symbol: poc.underlying as string,
+          buy_price: poc.buy_price as number,
+          sell_price: poc.sell_price as number,
+          profit,
+          status: profit >= 0 ? "won" : "lost",
+          purchase_time: poc.purchase_time as number,
+        };
+        setRecentTrades(trades => [newTrade, ...trades].slice(0, 50));
+        setOpenContracts(prev => prev.filter(c => c.contract_id !== cid));
+      } else {
+        setOpenContracts(prev => {
+          const filtered = prev.filter(c => c.contract_id !== cid);
+          filtered.push({
             contract_id: cid,
             contract_type: poc.contract_type as string,
             symbol: poc.underlying as string,
@@ -201,25 +251,9 @@ export function useDerivWS() {
             tick_count: poc.tick_count as number,
             current_tick: poc.current_tick as number,
           });
-        } else {
-          const profit = poc.profit as number;
-          setRecentTrades(trades => {
-            const newTrade: DerivTrade = {
-              transaction_id: poc.transaction_ids ? (poc.transaction_ids as Record<string, number>).sell || 0 : 0,
-              contract_id: cid,
-              contract_type: poc.contract_type as string,
-              symbol: poc.underlying as string,
-              buy_price: poc.buy_price as number,
-              sell_price: poc.sell_price as number,
-              profit,
-              status: profit >= 0 ? "won" : "lost",
-              purchase_time: poc.purchase_time as number,
-            };
-            return [newTrade, ...trades].slice(0, 20);
-          });
-        }
-        return updated;
-      });
+          return filtered;
+        });
+      }
     }
 
     if (msgType === "profit_table") {
@@ -239,10 +273,67 @@ export function useDerivWS() {
     }
   }, []);
 
+  const openSocket = useCallback((token: string, appId: number, server: string) => {
+    clearPing();
+    if (ws.current && ws.current.readyState !== WebSocket.CLOSED) {
+      ws.current.close();
+    }
+
+    setStatus("connecting");
+    const socket = new WebSocket(`${server}?app_id=${appId}`);
+    ws.current = socket;
+
+    socket.onopen = () => {
+      // Start keepalive ping
+      pingTimer.current = setInterval(() => {
+        if (ws.current?.readyState === WebSocket.OPEN) {
+          ws.current.send(JSON.stringify({ ping: 1 }));
+        }
+      }, PING_INTERVAL);
+      // Authorize — handleMessage will handle subscriptions after this
+      send({ authorize: token }, (msg) => {
+        if (msg.error) {
+          clearPing();
+          const errMsg = (msg.error as Record<string, unknown>).message as string;
+          const hint = errMsg?.includes("validation") || errMsg?.includes("authorize")
+            ? `${errMsg}. Please check your token in Settings — it needs Read + Trade permissions.`
+            : errMsg;
+          setError(hint);
+          setStatus("error");
+        }
+      });
+    };
+
+    socket.onmessage = (e) => handleMessage(e.data);
+
+    socket.onerror = () => {
+      setStatus("error");
+      setError("WebSocket connection failed — check your internet connection");
+    };
+
+    socket.onclose = () => {
+      clearPing();
+      ws.current = null;
+
+      if (!intentionalClose.current) {
+        setStatus("connecting");
+        clearReconnect();
+        reconnectTimer.current = setTimeout(() => {
+          const cfg = sessionConfig.current;
+          if (cfg) openSocket(cfg.token, cfg.app_id, cfg.server);
+        }, RECONNECT_DELAY);
+      } else {
+        setStatus("disconnected");
+      }
+    };
+  }, [send, handleMessage, resubscribeAllTicks]);
+
   const connect = useCallback(async () => {
-    if (ws.current && ws.current.readyState !== WebSocket.CLOSED) return;
+    if (ws.current && ws.current.readyState === WebSocket.OPEN) return;
+    clearReconnect();
+    intentionalClose.current = false;
+
     try {
-      // Check localStorage first (user-provided tokens take priority)
       const localReal = localStorage.getItem("deriv_real_token")?.trim() || null;
       const localDemo = localStorage.getItem("deriv_demo_token")?.trim() || null;
 
@@ -252,17 +343,15 @@ export function useDerivWS() {
       let server: string;
 
       if (localReal || localDemo) {
-        // Use tokens from Settings page
         finalReal = localReal;
         finalDemo = localDemo;
-        appId = 1089;
-        server = "wss://ws.derivws.com/websockets/v3";
+        appId = APP_ID;
+        server = DERIV_SERVER;
       } else {
-        // Fall back to server-configured tokens
         const res = await fetch("/api/deriv/session");
         const config = await res.json();
         if (!config.configured) {
-          setError("No API token configured. Go to Settings to add your Deriv API token, or ask the admin to configure one.");
+          setError("No API token configured. Go to Settings to add your Deriv API token.");
           return;
         }
         finalReal = config.real_token || null;
@@ -284,70 +373,54 @@ export function useDerivWS() {
         demo_token: finalDemo,
         server,
       };
-      setStatus("connecting");
 
-      const socket = new WebSocket(`${server}?app_id=${appId}`);
-      ws.current = socket;
-
-      socket.onopen = () => {
-        send({ authorize: primaryToken }, (msg) => {
-          if (msg.error) {
-            const errMsg = (msg.error as Record<string, unknown>).message as string;
-            const hint = errMsg?.includes("validation") || errMsg?.includes("authorize")
-              ? `${errMsg}. Please check your token in Settings — it needs Read + Trade permissions.`
-              : errMsg;
-            setError(hint);
-            setStatus("error");
-          }
-        });
-      };
-
-      socket.onmessage = (e) => handleMessage(e.data);
-      socket.onerror = () => { setStatus("error"); setError("WebSocket connection failed"); };
-      socket.onclose = () => {
-        setStatus("disconnected");
-        ws.current = null;
-        tickSubscriptions.current.clear();
-      };
+      openSocket(primaryToken, appId, server);
     } catch {
-      setError("Failed to fetch session config");
+      setError("Failed to fetch session config from server");
       setStatus("error");
     }
-  }, [send, handleMessage]);
+  }, [openSocket]);
 
   const switchAccount = useCallback((token: string) => {
     if (!token) return;
-    tickSubscriptions.current.clear();
+    clearReconnect();
+    intentionalClose.current = false;
+
     setTicks({});
     setTickHistory({});
     setOpenContracts([]);
     setRecentTrades([]);
     setBalance(null);
     setError(null);
-    send({ authorize: token }, (msg) => {
-      if (msg.error) {
-        const errMsg = (msg.error as Record<string, unknown>).message as string;
-        setError(`Account switch failed: ${errMsg}`);
-        setStatus("error");
-      }
-    });
-  }, [send]);
+    pendingCallbacks.current.clear();
+
+    if (sessionConfig.current) {
+      sessionConfig.current = { ...sessionConfig.current, token };
+    }
+
+    if (ws.current?.readyState === WebSocket.OPEN) {
+      send({ authorize: token }, (msg) => {
+        if (msg.error) {
+          const errMsg = (msg.error as Record<string, unknown>).message as string;
+          setError(`Account switch failed: ${errMsg}`);
+          setStatus("error");
+        }
+      });
+    } else {
+      const cfg = sessionConfig.current;
+      if (cfg) openSocket(token, cfg.app_id, cfg.server);
+    }
+  }, [send, openSocket]);
 
   const switchToDemo = useCallback(() => {
     const token = sessionConfig.current?.demo_token;
-    if (!token) {
-      setError("No demo token configured. Add DERIV_DEMO_TOKEN to your secrets.");
-      return;
-    }
+    if (!token) { setError("No demo token configured. Add DERIV_DEMO_TOKEN to your secrets."); return; }
     switchAccount(token);
   }, [switchAccount]);
 
   const switchToReal = useCallback(() => {
     const token = sessionConfig.current?.real_token;
-    if (!token) {
-      setError("No real token configured. Add DERIV_API_TOKEN to your secrets.");
-      return;
-    }
+    if (!token) { setError("No real token configured. Add DERIV_API_TOKEN to your secrets."); return; }
     switchAccount(token);
   }, [switchAccount]);
 
@@ -355,30 +428,22 @@ export function useDerivWS() {
   const hasRealToken = useCallback(() => !!sessionConfig.current?.real_token, []);
 
   const disconnect = useCallback(() => {
+    intentionalClose.current = true;
+    clearPing();
+    clearReconnect();
     ws.current?.close();
     ws.current = null;
     setStatus("disconnected");
     setBalance(null);
     setAccounts([]);
     tickSubscriptions.current.clear();
+    pendingCallbacks.current.clear();
   }, []);
 
   const subscribeTicks = useCallback((symbol: string) => {
     if (tickSubscriptions.current.has(symbol)) return;
     tickSubscriptions.current.add(symbol);
     send({ ticks: symbol, subscribe: 1 });
-  }, [send]);
-
-  const subscribeBalance = useCallback(() => {
-    send({ balance: 1, subscribe: 1 });
-  }, [send]);
-
-  const loadPortfolio = useCallback(() => {
-    send({ portfolio: 1 });
-  }, [send]);
-
-  const loadProfitTable = useCallback(() => {
-    send({ profit_table: 1, limit: 20, description: 1 });
   }, [send]);
 
   const getProposal = useCallback((params: Record<string, unknown>): Promise<DerivProposal> => {
@@ -400,11 +465,13 @@ export function useDerivWS() {
 
   const buyContract = useCallback((params: Record<string, unknown>, price: number): Promise<{ contract_id: number; buy_price: number }> => {
     return new Promise((resolve, reject) => {
-      send({ buy: "1", price, parameters: params }, (msg) => {
+      send({ buy: 1, price, parameters: params }, (msg) => {
         if (msg.error) return reject((msg.error as Record<string, unknown>).message);
         const buy = msg.buy as Record<string, unknown>;
-        resolve({ contract_id: buy.contract_id as number, buy_price: buy.buy_price as number });
-        send({ proposal_open_contract: 1, contract_id: buy.contract_id, subscribe: 1 });
+        if (!buy) return reject("No buy response from server");
+        const contractId = buy.contract_id as number;
+        resolve({ contract_id: contractId, buy_price: buy.buy_price as number });
+        send({ proposal_open_contract: 1, contract_id: contractId, subscribe: 1 });
       });
     });
   }, [send]);
@@ -418,18 +485,20 @@ export function useDerivWS() {
     });
   }, [send]);
 
-  useEffect(() => {
-    connect();
-    return () => { ws.current?.close(); };
-  }, [connect]);
+  const refreshPortfolio = useCallback(() => {
+    send({ portfolio: 1 });
+    send({ profit_table: 1, limit: 50, description: 1 });
+  }, [send]);
 
   useEffect(() => {
-    if (status === "authorized") {
-      subscribeBalance();
-      loadPortfolio();
-      loadProfitTable();
-    }
-  }, [status, subscribeBalance, loadPortfolio, loadProfitTable]);
+    connect();
+    return () => {
+      intentionalClose.current = true;
+      clearPing();
+      clearReconnect();
+      ws.current?.close();
+    };
+  }, []);
 
   return {
     status,
@@ -451,5 +520,6 @@ export function useDerivWS() {
     getProposal,
     buyContract,
     sellContract,
+    refreshPortfolio,
   };
 }
