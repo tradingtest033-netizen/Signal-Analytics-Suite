@@ -396,17 +396,25 @@ export default function DerivPage() {
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             {/* Demo / Real Toggle */}
-            {deriv.status === "authorized" && deriv.accounts.length > 1 && (
+            {deriv.status === "authorized" && (
               <div className="flex items-center gap-1 p-1 bg-secondary/40 border border-border/30 rounded-xl">
                 <button
-                  onClick={() => demoAccount && deriv.switchAccount(demoAccount.token)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${isDemo ? "bg-yellow-500/20 text-yellow-400 border border-yellow-500/30" : "text-muted-foreground hover:text-foreground"}`}
+                  onClick={deriv.switchToDemo}
+                  title={deriv.hasDemoToken() ? "Switch to Demo account" : "Add DERIV_DEMO_TOKEN secret to enable"}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all
+                    ${isDemo ? "bg-yellow-500/20 text-yellow-400 border border-yellow-500/30"
+                      : deriv.hasDemoToken() ? "text-muted-foreground hover:text-foreground hover:bg-yellow-500/10"
+                      : "text-zinc-600 cursor-not-allowed"}`}
                 >
                   DEMO
                 </button>
                 <button
-                  onClick={() => realAccount && deriv.switchAccount(realAccount.token)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${!isDemo ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30" : "text-muted-foreground hover:text-foreground"}`}
+                  onClick={deriv.switchToReal}
+                  title={deriv.hasRealToken() ? "Switch to Real account" : "Add DERIV_API_TOKEN secret to enable"}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all
+                    ${!isDemo ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
+                      : deriv.hasRealToken() ? "text-muted-foreground hover:text-foreground hover:bg-emerald-500/10"
+                      : "text-zinc-600 cursor-not-allowed"}`}
                 >
                   REAL
                 </button>

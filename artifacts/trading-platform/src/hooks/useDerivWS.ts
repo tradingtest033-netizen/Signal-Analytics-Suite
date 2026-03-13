@@ -82,7 +82,7 @@ export function useDerivWS() {
   const [recentTrades, setRecentTrades] = useState<DerivTrade[]>([]);
   const pendingCallbacks = useRef<Map<string, (msg: Record<string, unknown>) => void>>(new Map());
   const reqId = useRef(1);
-  const sessionConfig = useRef<{ app_id: number; token: string; server: string } | null>(null);
+  const sessionConfig = useRef<{ app_id: number; token: string; real_token: string | null; demo_token: string | null; server: string } | null>(null);
   const tickSubscriptions = useRef<Set<string>>(new Set());
 
   const send = useCallback((payload: Record<string, unknown>, callback?: (msg: Record<string, unknown>) => void): string => {
@@ -248,7 +248,13 @@ export function useDerivWS() {
         setError("Deriv API token not configured. Please add DERIV_API_TOKEN to your secrets.");
         return;
       }
-      sessionConfig.current = config;
+      sessionConfig.current = {
+        app_id: config.app_id,
+        token: config.token,
+        real_token: config.real_token || null,
+        demo_token: config.demo_token || null,
+        server: config.server,
+      };
       setStatus("connecting");
 
       const socket = new WebSocket(`${config.server}?app_id=${config.app_id}`);
@@ -288,13 +294,36 @@ export function useDerivWS() {
     setOpenContracts([]);
     setRecentTrades([]);
     setBalance(null);
+    setError(null);
     send({ authorize: token }, (msg) => {
       if (msg.error) {
         const errMsg = (msg.error as Record<string, unknown>).message as string;
         setError(`Account switch failed: ${errMsg}`);
+        setStatus("error");
       }
     });
   }, [send]);
+
+  const switchToDemo = useCallback(() => {
+    const token = sessionConfig.current?.demo_token;
+    if (!token) {
+      setError("No demo token configured. Add DERIV_DEMO_TOKEN to your secrets.");
+      return;
+    }
+    switchAccount(token);
+  }, [switchAccount]);
+
+  const switchToReal = useCallback(() => {
+    const token = sessionConfig.current?.real_token;
+    if (!token) {
+      setError("No real token configured. Add DERIV_API_TOKEN to your secrets.");
+      return;
+    }
+    switchAccount(token);
+  }, [switchAccount]);
+
+  const hasDemoToken = useCallback(() => !!sessionConfig.current?.demo_token, []);
+  const hasRealToken = useCallback(() => !!sessionConfig.current?.real_token, []);
 
   const disconnect = useCallback(() => {
     ws.current?.close();
@@ -385,6 +414,10 @@ export function useDerivWS() {
     connect,
     disconnect,
     switchAccount,
+    switchToDemo,
+    switchToReal,
+    hasDemoToken,
+    hasRealToken,
     subscribeTicks,
     getProposal,
     buyContract,
