@@ -230,45 +230,51 @@ export default function DerivPage() {
     deriv.subscribeTicks(accumSymbol);
   }, [deriv.status, accumSymbol]);
 
-  // Auto-fetch proposal for digits
+  // Auto-fetch proposal for digits (debounced 350ms)
   useEffect(() => {
     if (deriv.status !== "authorized" || activeTab !== "digits") return;
     const needsBarrier = ["DIGITMATCH", "DIGITOVER", "DIGITUNDER", "DIGITDIFF"].includes(digitType);
     setLoadingProposal(true);
     setProposal(null);
-    const params: Record<string, unknown> = {
-      amount: parseFloat(digitStake) || 1,
-      basis: "stake",
-      contract_type: digitType,
-      currency: deriv.balance?.currency || "USD",
-      duration: 1,
-      duration_unit: "t",
-      symbol: digitSymbol,
-    };
-    if (needsBarrier) params.barrier = digitBarrier;
-    deriv.getProposal(params)
-      .then(p => setProposal({ ask_price: p.ask_price, payout: p.payout }))
-      .catch(() => setProposal(null))
-      .finally(() => setLoadingProposal(false));
+    const timer = setTimeout(() => {
+      const params: Record<string, unknown> = {
+        amount: parseFloat(digitStake) || 1,
+        basis: "stake",
+        contract_type: digitType,
+        currency: deriv.balance?.currency || "USD",
+        duration: 1,
+        duration_unit: "t",
+        symbol: digitSymbol,
+      };
+      if (needsBarrier) params.barrier = digitBarrier;
+      deriv.getProposal(params)
+        .then(p => setProposal({ ask_price: p.ask_price, payout: p.payout }))
+        .catch(() => setProposal(null))
+        .finally(() => setLoadingProposal(false));
+    }, 350);
+    return () => clearTimeout(timer);
   }, [deriv.status, activeTab, digitSymbol, digitType, digitBarrier, digitStake]);
 
-  // Auto-fetch proposal for accumulators
+  // Auto-fetch proposal for accumulators (debounced 350ms)
   useEffect(() => {
     if (deriv.status !== "authorized" || activeTab !== "accumulators") return;
     setLoadingProposal(true);
     setProposal(null);
-    const params: Record<string, unknown> = {
-      amount: parseFloat(accumStake) || 10,
-      basis: "stake",
-      contract_type: "ACCU",
-      currency: deriv.balance?.currency || "USD",
-      growth_rate: accumGrowth,
-      symbol: accumSymbol,
-    };
-    deriv.getProposal(params)
-      .then(p => setProposal({ ask_price: p.ask_price, payout: p.payout }))
-      .catch(() => setProposal(null))
-      .finally(() => setLoadingProposal(false));
+    const timer = setTimeout(() => {
+      const params: Record<string, unknown> = {
+        amount: parseFloat(accumStake) || 10,
+        basis: "stake",
+        contract_type: "ACCU",
+        currency: deriv.balance?.currency || "USD",
+        growth_rate: accumGrowth,
+        symbol: accumSymbol,
+      };
+      deriv.getProposal(params)
+        .then(p => setProposal({ ask_price: p.ask_price, payout: p.payout }))
+        .catch(() => setProposal(null))
+        .finally(() => setLoadingProposal(false));
+    }, 350);
+    return () => clearTimeout(timer);
   }, [deriv.status, activeTab, accumSymbol, accumGrowth, accumStake]);
 
   // Auto-recommend digit type based on signal
@@ -345,7 +351,7 @@ export default function DerivPage() {
     }
   }, [signal.fusionReady, fusionBuying, fusionStake, digitSymbol, deriv]);
 
-  // Run N trades sequentially
+  // Run N trades sequentially — each trade waits for its own settlement
   const handleRunNTrades = useCallback(async () => {
     if (tradesRunning) return;
     const n = Math.max(1, Math.min(50, tradeCount));
@@ -355,9 +361,9 @@ export default function DerivPage() {
     setTradesRunning(true);
     setTradesCompleted(0);
     setTradesTotal(n);
-    setTradeResults({ won: 0, lost: 0, pnl: 0 });
 
     let won = 0, lost = 0, pnl = 0;
+
     for (let i = 0; i < n; i++) {
       if (stopTradesRef.current) break;
       const params: Record<string, unknown> = {
@@ -372,23 +378,28 @@ export default function DerivPage() {
       if (needsBarrier) params.barrier = digitBarrier;
       try {
         await deriv.buyContract(params, stake);
-        // Wait briefly for the contract to settle before next trade
-        await new Promise(res => setTimeout(res, 1800));
+        // Digit contracts settle in 1 tick (~2s on R_10). Wait 3.5s to allow settlement + POC callback.
+        await new Promise(res => setTimeout(res, 3500));
       } catch (e) {
         showToast(`Trade ${i + 1} failed: ${String(e)}`, "error");
+        await new Promise(res => setTimeout(res, 500));
       }
       setTradesCompleted(i + 1);
     }
 
-    // Tally results from recent trades
-    const recent = deriv.recentTrades.slice(0, n);
-    recent.forEach(t => {
-      if (t.status === "won") { won++; pnl += t.profit || 0; }
-      else { lost++; pnl += t.profit || 0; }
+    // Read the most recent n trades settled during this session
+    setTradeResults(prev => {
+      const fresh = deriv.recentTrades.slice(0, n);
+      fresh.forEach(t => {
+        if (t.status === "won") { won++; pnl += t.profit || 0; }
+        else { lost++; pnl += t.profit || 0; }
+      });
+      void prev;
+      return { won, lost, pnl };
     });
-    setTradeResults({ won, lost, pnl });
+
     setTradesRunning(false);
-    showToast(`Run complete — ${won}W / ${lost}L, P&L: ${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}`);
+    showToast(`Run complete — ${won}W / ${lost}L  P&L: ${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}`);
   }, [tradesRunning, tradeCount, digitType, digitStake, digitBarrier, digitSymbol, deriv]);
 
   // Smart Differs — auto-trade DIGITDIFF on the coldest (least frequent) digit
@@ -432,13 +443,15 @@ export default function DerivPage() {
   };
 
   // ── Auto Bot logic ──────────────────────────────────────────────────
+  const botCountRef = useRef(0);
   useEffect(() => { botEnabledRef.current = botEnabled; }, [botEnabled]);
+  useEffect(() => { botCountRef.current = botCount; }, [botCount]);
 
   useEffect(() => {
     if (!botEnabled || botFiringRef.current) return;
     if (deriv.status !== "authorized") return;
     if (signal.confidence < botMinConf || signal.signal === "NEUTRAL") return;
-    if (botCount >= botMaxTrades) {
+    if (botCountRef.current >= botMaxTrades) {
       setBotEnabled(false);
       showToast(`Bot stopped — reached ${botMaxTrades} trades limit`);
       return;
@@ -449,27 +462,47 @@ export default function DerivPage() {
         : botContractMode;
     botFiringRef.current = true;
     const stake = parseFloat(botStake) || 1;
-    const entry: BotLogEntry = { id: Date.now(), type: contractType, time: new Date().toLocaleTimeString(), status: "pending" };
+    const entry: BotLogEntry = {
+      id: Date.now(),
+      type: contractType,
+      time: new Date().toLocaleTimeString(),
+      status: "pending",
+    };
     setBotLog(prev => [entry, ...prev].slice(0, 20));
     deriv.buyContract({
       amount: stake, basis: "stake", contract_type: contractType,
       currency: deriv.balance?.currency || "USD",
       duration: 1, duration_unit: "t", symbol: digitSymbol,
     }, stake)
-      .then(() => {
-        setBotLog(prev => prev.map(l => l.id === entry.id ? { ...l, status: "placed" } : l));
+      .then(r => {
+        setBotLog(prev => prev.map(l =>
+          l.id === entry.id ? { ...l, status: "placed", type: `${contractType} #${r.contract_id}` } : l
+        ));
         setBotCount(c => c + 1);
       })
-      .catch(() => setBotLog(prev => prev.map(l => l.id === entry.id ? { ...l, status: "error" } : l)))
-      .finally(() => { setTimeout(() => { if (botEnabledRef.current) botFiringRef.current = false; }, 3000); });
-  }, [botEnabled, signal.confidence, signal.signal, botCount]);
+      .catch(err => {
+        setBotLog(prev => prev.map(l =>
+          l.id === entry.id ? { ...l, status: "error", type: `Error: ${String(err).slice(0, 30)}` } : l
+        ));
+      })
+      .finally(() => {
+        setTimeout(() => { if (botEnabledRef.current) botFiringRef.current = false; }, 3500);
+      });
+  }, [botEnabled, signal.confidence, signal.signal]);
 
   // ── Dual Trade handlers ──────────────────────────────────────────────
   const handleDualTrade = useCallback(async () => {
     if (dualBuying) return;
     setDualBuying(true);
     const stake = parseFloat(dualStake) || 1;
-    const base = { basis: "stake", currency: deriv.balance?.currency || "USD", duration: 1, duration_unit: "t", symbol: digitSymbol, barrier: dualBarrier };
+    const base = {
+      basis: "stake",
+      currency: deriv.balance?.currency || "USD",
+      duration: 1,
+      duration_unit: "t",
+      symbol: digitSymbol,
+      barrier: dualBarrier,
+    };
     try {
       const [over, under] = await Promise.all([
         deriv.buyContract({ ...base, amount: stake, contract_type: "DIGITOVER" }, stake),
@@ -477,26 +510,40 @@ export default function DerivPage() {
       ]);
       showToast(`Dual placed — OVER #${over.contract_id} + UNDER #${under.contract_id}`);
       setDualResults(prev => ({ rounds: prev.rounds + 1, pnl: prev.pnl }));
-    } catch (e) { showToast(`Dual trade failed: ${String(e)}`, "error"); }
-    finally { setDualBuying(false); }
+    } catch (e) {
+      showToast(`Dual trade failed: ${String(e)}`, "error");
+    } finally {
+      setDualBuying(false);
+    }
   }, [dualBuying, dualStake, dualBarrier, digitSymbol, deriv]);
 
-  // Dual Auto — fires once per signal change when enabled
+  // Dual Auto — fires on a 5-second interval when enabled (not on every tick)
   useEffect(() => { dualAutoRef.current = dualAutoEnabled; }, [dualAutoEnabled]);
   useEffect(() => {
-    if (!dualAutoEnabled || dualFiringRef.current || deriv.status !== "authorized") return;
+    if (!dualAutoEnabled || deriv.status !== "authorized") return;
     if (signal.sampleSize < 10) return;
-    dualFiringRef.current = true;
-    const stake = parseFloat(dualStake) || 1;
-    const base = { basis: "stake", currency: deriv.balance?.currency || "USD", duration: 1, duration_unit: "t", symbol: digitSymbol, barrier: dualBarrier };
-    Promise.all([
-      deriv.buyContract({ ...base, amount: stake, contract_type: "DIGITOVER" }, stake),
-      deriv.buyContract({ ...base, amount: stake, contract_type: "DIGITUNDER" }, stake),
-    ])
-      .then(() => setDualResults(prev => ({ rounds: prev.rounds + 1, pnl: prev.pnl })))
-      .catch(() => {})
-      .finally(() => { setTimeout(() => { if (dualAutoRef.current) dualFiringRef.current = false; }, 4000); });
-  }, [dualAutoEnabled, signal.sampleSize]);
+
+    const intervalId = setInterval(() => {
+      if (dualFiringRef.current) return;
+      dualFiringRef.current = true;
+      const stake = parseFloat(dualStake) || 1;
+      const base = {
+        basis: "stake",
+        currency: deriv.balance?.currency || "USD",
+        duration: 1, duration_unit: "t",
+        symbol: digitSymbol, barrier: dualBarrier,
+      };
+      Promise.all([
+        deriv.buyContract({ ...base, amount: stake, contract_type: "DIGITOVER" }, stake),
+        deriv.buyContract({ ...base, amount: stake, contract_type: "DIGITUNDER" }, stake),
+      ])
+        .then(() => setDualResults(prev => ({ rounds: prev.rounds + 1, pnl: prev.pnl })))
+        .catch(e => showToast(`Dual auto error: ${String(e)}`, "error"))
+        .finally(() => { setTimeout(() => { dualFiringRef.current = false; }, 1000); });
+    }, 5000);
+
+    return () => clearInterval(intervalId);
+  }, [dualAutoEnabled, deriv.status, signal.sampleSize, dualStake, dualBarrier, digitSymbol]);
 
   // ── Accumulator Steadiness ───────────────────────────────────────────
   useEffect(() => {
@@ -1438,7 +1485,16 @@ export default function DerivPage() {
                   <h3 className="font-display font-bold text-foreground flex items-center gap-2">
                     <Clock className="w-4 h-4 text-primary" /> Open Contracts
                   </h3>
-                  <Badge variant="secondary" className="font-mono">{deriv.openContracts.length}</Badge>
+                  <div className="flex items-center gap-2">
+                    <Badge variant="secondary" className="font-mono">{deriv.openContracts.length}</Badge>
+                    <button
+                      onClick={deriv.refreshPortfolio}
+                      title="Refresh portfolio"
+                      className="text-muted-foreground hover:text-foreground transition-colors p-1 rounded-lg hover:bg-white/5"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
                 <div className="divide-y divide-border/10">
                   {deriv.openContracts.length === 0 ? (
@@ -1446,7 +1502,9 @@ export default function DerivPage() {
                   ) : (
                     <AnimatePresence>
                       {deriv.openContracts.map(c => {
-                        const isProfit = (c.profit || 0) >= 0;
+                        const profitVal = c.profit || 0;
+                        const isProfit = profitVal >= 0;
+                        const canSell = c.contract_type === "ACCU" || c.contract_type.startsWith("DIGIT");
                         return (
                           <motion.div
                             key={c.contract_id}
@@ -1456,32 +1514,40 @@ export default function DerivPage() {
                             className="flex items-center justify-between px-5 py-4 hover:bg-white/[0.02] group"
                           >
                             <div className="flex items-center gap-3">
-                              <div className={`w-9 h-9 rounded-xl flex items-center justify-center text-xs font-bold ${isProfit ? "bg-emerald-500/15 text-emerald-400" : "bg-red-500/15 text-red-400"}`}>
+                              <div className={`w-9 h-9 rounded-xl flex items-center justify-center text-xs font-bold
+                                ${isProfit ? "bg-emerald-500/15 text-emerald-400" : "bg-red-500/15 text-red-400"}`}>
                                 {c.contract_type === "ACCU" ? "AC" : c.contract_type.replace("DIGIT", "").slice(0, 2)}
                               </div>
                               <div>
-                                <p className="text-sm font-semibold text-foreground">{c.symbol}</p>
+                                <p className="text-sm font-semibold text-foreground">
+                                  {c.symbol}
+                                  <span className="ml-2 text-[10px] font-mono text-muted-foreground">#{c.contract_id}</span>
+                                </p>
                                 <p className="text-xs text-muted-foreground">
                                   {c.contract_type === "ACCU"
                                     ? `Accumulator · ${((c.growth_rate || 0) * 100).toFixed(0)}% growth`
                                     : c.contract_type.replace("DIGIT", "Digit ")}
-                                  {c.current_tick && c.tick_count ? ` · Tick ${c.current_tick}/${c.tick_count}` : ""}
+                                  {c.current_tick && c.tick_count
+                                    ? ` · Tick ${c.current_tick}/${c.tick_count}`
+                                    : ""}
                                 </p>
                               </div>
                             </div>
-                            <div className="flex items-center gap-4">
+                            <div className="flex items-center gap-3">
                               <div className="text-right">
                                 <p className="text-sm font-mono font-bold text-foreground">
-                                  ${(c.current_value || c.buy_price).toFixed(2)}
+                                  {deriv.balance?.currency} {(c.current_value || c.buy_price).toFixed(2)}
                                 </p>
                                 {c.profit !== undefined && (
                                   <p className={`text-xs font-mono font-bold ${isProfit ? "text-emerald-400" : "text-red-400"}`}>
-                                    {isProfit ? "+" : ""}{c.profit?.toFixed(2)}
-                                    {c.profit_percentage !== undefined && ` (${c.profit_percentage?.toFixed(1)}%)`}
+                                    {isProfit ? "+" : ""}{c.profit.toFixed(2)}
+                                    {c.profit_percentage !== undefined
+                                      ? ` (${c.profit_percentage.toFixed(1)}%)`
+                                      : ""}
                                   </p>
                                 )}
                               </div>
-                              {c.contract_type === "ACCU" && (
+                              {canSell && (
                                 <Button
                                   size="sm"
                                   variant="outline"
@@ -1503,10 +1569,31 @@ export default function DerivPage() {
               {/* Trade History */}
               <div className="glass-card rounded-2xl border border-border/30 overflow-hidden">
                 <div className="flex items-center justify-between px-5 py-4 border-b border-border/20">
-                  <h3 className="font-display font-bold text-foreground flex items-center gap-2">
-                    <DollarSign className="w-4 h-4 text-primary" /> Trade History
-                  </h3>
-                  <Badge variant="secondary" className="font-mono">{deriv.recentTrades.length}</Badge>
+                  <div className="flex items-center gap-3">
+                    <h3 className="font-display font-bold text-foreground flex items-center gap-2">
+                      <DollarSign className="w-4 h-4 text-primary" /> Trade History
+                    </h3>
+                    <Badge variant="secondary" className="font-mono">{deriv.recentTrades.length}</Badge>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    {/* Win/loss summary */}
+                    {deriv.recentTrades.length > 0 && (
+                      <div className="flex items-center gap-2 text-xs font-mono">
+                        <span className="text-emerald-400 font-bold">{winCount}W</span>
+                        <span className="text-red-400 font-bold">{deriv.recentTrades.length - winCount}L</span>
+                        <span className={`font-bold ${totalPnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+                          {totalPnl >= 0 ? "+" : ""}{totalPnl.toFixed(2)}
+                        </span>
+                      </div>
+                    )}
+                    <button
+                      onClick={deriv.refreshPortfolio}
+                      title="Refresh trade history"
+                      className="text-muted-foreground hover:text-foreground transition-colors p-1 rounded-lg hover:bg-white/5"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
                 <div className="overflow-x-auto">
                   {deriv.recentTrades.length === 0 ? (
@@ -1523,27 +1610,41 @@ export default function DerivPage() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border/10">
-                        {deriv.recentTrades.map((t, i) => {
-                          const won = t.status === "won";
-                          return (
-                            <tr key={i} className="hover:bg-white/[0.02]">
-                              <td className="px-5 py-3">
-                                <div className="flex items-center gap-2">
-                                  {won
-                                    ? <CircleDot className="w-4 h-4 text-emerald-400 flex-shrink-0" />
-                                    : <X className="w-4 h-4 text-red-400 flex-shrink-0" />}
-                                  <span className="font-medium text-foreground">{t.contract_type.replace("DIGIT", "Digit ")}</span>
-                                </div>
-                              </td>
-                              <td className="px-4 py-3 text-muted-foreground font-mono">{t.symbol}</td>
-                              <td className="px-4 py-3 text-right font-mono text-foreground">${t.buy_price?.toFixed(2)}</td>
-                              <td className="px-4 py-3 text-right font-mono text-foreground">{t.sell_price != null ? `$${t.sell_price.toFixed(2)}` : "—"}</td>
-                              <td className={`px-5 py-3 text-right font-mono font-bold ${won ? "text-emerald-400" : "text-red-400"}`}>
-                                {won ? "+" : ""}{t.profit?.toFixed(2) ?? "—"}
-                              </td>
-                            </tr>
-                          );
-                        })}
+                        <AnimatePresence>
+                          {deriv.recentTrades.map((t, i) => {
+                            const won = t.status === "won";
+                            return (
+                              <motion.tr
+                                key={`${t.contract_id}-${i}`}
+                                initial={{ opacity: 0, backgroundColor: won ? "rgba(16,185,129,0.12)" : "rgba(239,68,68,0.12)" }}
+                                animate={{ opacity: 1, backgroundColor: "transparent" }}
+                                transition={{ duration: 1 }}
+                                className="hover:bg-white/[0.02]"
+                              >
+                                <td className="px-5 py-3">
+                                  <div className="flex items-center gap-2">
+                                    {won
+                                      ? <CircleDot className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+                                      : <X className="w-4 h-4 text-red-400 flex-shrink-0" />}
+                                    <span className="font-medium text-foreground">
+                                      {t.contract_type === "ACCU" ? "Accumulator" : t.contract_type.replace("DIGIT", "Digit ")}
+                                    </span>
+                                  </div>
+                                </td>
+                                <td className="px-4 py-3 text-muted-foreground font-mono text-xs">{t.symbol}</td>
+                                <td className="px-4 py-3 text-right font-mono text-foreground">
+                                  {deriv.balance?.currency} {t.buy_price?.toFixed(2)}
+                                </td>
+                                <td className="px-4 py-3 text-right font-mono text-foreground">
+                                  {t.sell_price != null ? `${deriv.balance?.currency} ${t.sell_price.toFixed(2)}` : "—"}
+                                </td>
+                                <td className={`px-5 py-3 text-right font-mono font-bold ${won ? "text-emerald-400" : "text-red-400"}`}>
+                                  {t.profit != null ? `${won ? "+" : ""}${t.profit.toFixed(2)}` : "—"}
+                                </td>
+                              </motion.tr>
+                            );
+                          })}
+                        </AnimatePresence>
                       </tbody>
                     </table>
                   )}
