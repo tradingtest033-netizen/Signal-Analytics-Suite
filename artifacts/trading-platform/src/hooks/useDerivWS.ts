@@ -242,30 +242,59 @@ export function useDerivWS() {
   const connect = useCallback(async () => {
     if (ws.current && ws.current.readyState !== WebSocket.CLOSED) return;
     try {
-      const res = await fetch("/api/deriv/session");
-      const config = await res.json();
-      if (!config.configured) {
-        setError("Deriv API token not configured. Please add DERIV_API_TOKEN to your secrets.");
+      // Check localStorage first (user-provided tokens take priority)
+      const localReal = localStorage.getItem("deriv_real_token")?.trim() || null;
+      const localDemo = localStorage.getItem("deriv_demo_token")?.trim() || null;
+
+      let finalReal: string | null;
+      let finalDemo: string | null;
+      let appId: number;
+      let server: string;
+
+      if (localReal || localDemo) {
+        // Use tokens from Settings page
+        finalReal = localReal;
+        finalDemo = localDemo;
+        appId = 1089;
+        server = "wss://ws.derivws.com/websockets/v3";
+      } else {
+        // Fall back to server-configured tokens
+        const res = await fetch("/api/deriv/session");
+        const config = await res.json();
+        if (!config.configured) {
+          setError("No API token configured. Go to Settings to add your Deriv API token, or ask the admin to configure one.");
+          return;
+        }
+        finalReal = config.real_token || null;
+        finalDemo = config.demo_token || null;
+        appId = config.app_id;
+        server = config.server;
+      }
+
+      const primaryToken = finalReal || finalDemo;
+      if (!primaryToken) {
+        setError("No API token available. Go to Settings to add your Deriv API token.");
         return;
       }
+
       sessionConfig.current = {
-        app_id: config.app_id,
-        token: config.token,
-        real_token: config.real_token || null,
-        demo_token: config.demo_token || null,
-        server: config.server,
+        app_id: appId,
+        token: primaryToken,
+        real_token: finalReal,
+        demo_token: finalDemo,
+        server,
       };
       setStatus("connecting");
 
-      const socket = new WebSocket(`${config.server}?app_id=${config.app_id}`);
+      const socket = new WebSocket(`${server}?app_id=${appId}`);
       ws.current = socket;
 
       socket.onopen = () => {
-        send({ authorize: config.token }, (msg) => {
+        send({ authorize: primaryToken }, (msg) => {
           if (msg.error) {
             const errMsg = (msg.error as Record<string, unknown>).message as string;
             const hint = errMsg?.includes("validation") || errMsg?.includes("authorize")
-              ? `${errMsg}. Please ensure your DERIV_API_TOKEN is valid — get it from deriv.com → Account Settings → API Token (needs Read + Trade permissions).`
+              ? `${errMsg}. Please check your token in Settings — it needs Read + Trade permissions.`
               : errMsg;
             setError(hint);
             setStatus("error");
