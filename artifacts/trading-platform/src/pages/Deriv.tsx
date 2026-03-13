@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Layout } from "@/components/Layout";
 import { useDerivWS } from "@/hooks/useDerivWS";
 import { useDigitSignal } from "@/hooks/useDigitSignal";
@@ -12,6 +12,7 @@ import {
   Wifi, WifiOff, RefreshCw, TrendingUp, DollarSign,
   Play, X, AlertCircle, CheckCircle2, Clock, Zap,
   Sparkles, FlaskConical, ToggleLeft, ToggleRight, ArrowUp, ArrowDown, Minus,
+  Target, ListOrdered, Square, ChevronUp, ChevronDown,
 } from "lucide-react";
 
 const DIGIT_SYMBOLS = [
@@ -134,6 +135,14 @@ export default function DerivPage() {
   const [fusionThreshold, setFusionThreshold] = useState(65);
   const [fusionBuying, setFusionBuying] = useState(false);
   const [fusionStake, setFusionStake] = useState("1");
+
+  // N-trades runner
+  const [tradeCount, setTradeCount] = useState(5);
+  const [tradesRunning, setTradesRunning] = useState(false);
+  const [tradesCompleted, setTradesCompleted] = useState(0);
+  const [tradesTotal, setTradesTotal] = useState(0);
+  const [tradeResults, setTradeResults] = useState<{ won: number; lost: number; pnl: number }>({ won: 0, lost: 0, pnl: 0 });
+  const stopTradesRef = useRef(false);
 
   const [proposal, setProposal] = useState<{ ask_price: number; payout: number } | null>(null);
   const [loadingProposal, setLoadingProposal] = useState(false);
@@ -274,6 +283,83 @@ export default function DerivPage() {
       setFusionBuying(false);
     }
   }, [signal.fusionReady, fusionBuying, fusionStake, digitSymbol, deriv]);
+
+  // Run N trades sequentially
+  const handleRunNTrades = useCallback(async () => {
+    if (tradesRunning) return;
+    const n = Math.max(1, Math.min(50, tradeCount));
+    const stake = parseFloat(digitStake) || 1;
+    const needsBarrier = ["DIGITMATCH", "DIGITOVER", "DIGITUNDER", "DIGITDIFF"].includes(digitType);
+    stopTradesRef.current = false;
+    setTradesRunning(true);
+    setTradesCompleted(0);
+    setTradesTotal(n);
+    setTradeResults({ won: 0, lost: 0, pnl: 0 });
+
+    let won = 0, lost = 0, pnl = 0;
+    for (let i = 0; i < n; i++) {
+      if (stopTradesRef.current) break;
+      const params: Record<string, unknown> = {
+        amount: stake,
+        basis: "stake",
+        contract_type: digitType,
+        currency: deriv.balance?.currency || "USD",
+        duration: 1,
+        duration_unit: "t",
+        symbol: digitSymbol,
+      };
+      if (needsBarrier) params.barrier = digitBarrier;
+      try {
+        await deriv.buyContract(params, stake);
+        // Wait briefly for the contract to settle before next trade
+        await new Promise(res => setTimeout(res, 1800));
+      } catch (e) {
+        showToast(`Trade ${i + 1} failed: ${String(e)}`, "error");
+      }
+      setTradesCompleted(i + 1);
+    }
+
+    // Tally results from recent trades
+    const recent = deriv.recentTrades.slice(0, n);
+    recent.forEach(t => {
+      if (t.status === "won") { won++; pnl += t.profit || 0; }
+      else { lost++; pnl += t.profit || 0; }
+    });
+    setTradeResults({ won, lost, pnl });
+    setTradesRunning(false);
+    showToast(`Run complete — ${won}W / ${lost}L, P&L: ${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}`);
+  }, [tradesRunning, tradeCount, digitType, digitStake, digitBarrier, digitSymbol, deriv]);
+
+  // Smart Differs — auto-trade DIGITDIFF on the coldest (least frequent) digit
+  const handleSmartDiffers = useCallback(async () => {
+    if (signal.coldDigit === null || signal.sampleSize < 5) {
+      showToast("Not enough tick data yet — wait for more ticks", "error");
+      return;
+    }
+    setBuying(true);
+    const stake = parseFloat(digitStake) || 1;
+    const coldDigit = String(signal.coldDigit);
+    const params: Record<string, unknown> = {
+      amount: stake,
+      basis: "stake",
+      contract_type: "DIGITDIFF",
+      currency: deriv.balance?.currency || "USD",
+      duration: 1,
+      duration_unit: "t",
+      symbol: digitSymbol,
+      barrier: coldDigit,
+    };
+    try {
+      const result = await deriv.buyContract(params, stake);
+      showToast(`Smart Differs placed on digit ${coldDigit} — contract #${result.contract_id}`);
+      setDigitType("DIGITDIFF");
+      setDigitBarrier(coldDigit);
+    } catch (e) {
+      showToast(String(e), "error");
+    } finally {
+      setBuying(false);
+    }
+  }, [signal.coldDigit, signal.sampleSize, digitStake, digitSymbol, deriv]);
 
   const handleSell = async (contractId: number) => {
     try {
@@ -612,6 +698,132 @@ export default function DerivPage() {
                     {buying ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
                     {buying ? "Placing..." : `Place ${digitType.replace("DIGIT", "")} Trade`}
                   </Button>
+
+                  {/* Smart Differs */}
+                  <div className="pt-1 border-t border-border/20">
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-xs text-muted-foreground font-medium">Smart Differs</span>
+                      {signal.coldDigit !== null && signal.sampleSize >= 5 && (
+                        <span className="text-[10px] font-mono text-orange-400 bg-orange-500/10 border border-orange-500/20 px-1.5 py-0.5 rounded">
+                          coldest: {signal.coldDigit} ({signal.digitFreq[signal.coldDigit]?.pct.toFixed(0)}%)
+                        </span>
+                      )}
+                    </div>
+                    <Button
+                      onClick={handleSmartDiffers}
+                      disabled={buying || signal.coldDigit === null || signal.sampleSize < 5}
+                      variant="outline"
+                      className="w-full h-10 font-bold text-xs gap-2 border-orange-500/30 text-orange-400 hover:bg-orange-500/10 hover:border-orange-500/50 disabled:opacity-40"
+                    >
+                      <Target className="w-4 h-4" />
+                      {signal.coldDigit !== null && signal.sampleSize >= 5
+                        ? `Auto Differs — avoid digit ${signal.coldDigit}`
+                        : "Collecting data..."}
+                    </Button>
+                    <p className="text-[10px] text-muted-foreground mt-1.5 text-center">
+                      Trades DIFFERS on the least-frequent last digit
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* N-Trades Runner */}
+              {activeTab === "digits" && (
+                <div className="glass-card p-4 rounded-2xl border border-border/30 space-y-3">
+                  <div className="flex items-center gap-2">
+                    <ListOrdered className="w-4 h-4 text-primary" />
+                    <h3 className="font-display font-bold text-foreground text-sm">Run N Trades</h3>
+                    {tradesRunning && (
+                      <Badge className="text-[10px] h-4 px-1.5 bg-primary/20 text-primary border-primary/30 animate-pulse">
+                        RUNNING
+                      </Badge>
+                    )}
+                  </div>
+
+                  {/* Trade count selector */}
+                  <div className="flex items-center gap-2">
+                    <Label className="text-xs text-muted-foreground w-16 flex-shrink-0">Trades</Label>
+                    <div className="flex items-center gap-1 bg-secondary/50 border border-border/50 rounded-lg overflow-hidden">
+                      <button
+                        onClick={() => setTradeCount(v => Math.max(1, v - 1))}
+                        disabled={tradesRunning}
+                        className="px-2 py-2 hover:bg-white/5 text-muted-foreground disabled:opacity-40"
+                      >
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="w-10 text-center font-mono font-bold text-foreground text-sm">{tradeCount}</span>
+                      <button
+                        onClick={() => setTradeCount(v => Math.min(50, v + 1))}
+                        disabled={tradesRunning}
+                        className="px-2 py-2 hover:bg-white/5 text-muted-foreground disabled:opacity-40"
+                      >
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <div className="flex gap-1 ml-auto">
+                      {[3, 5, 10, 20].map(n => (
+                        <button
+                          key={n}
+                          onClick={() => setTradeCount(n)}
+                          disabled={tradesRunning}
+                          className={`px-2 py-1 rounded text-xs font-bold border transition-all disabled:opacity-40
+                            ${tradeCount === n ? "bg-primary/20 border-primary/40 text-primary" : "border-border/30 text-muted-foreground hover:border-border"}`}
+                        >
+                          {n}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Progress bar */}
+                  {(tradesRunning || tradesCompleted > 0) && (
+                    <div className="space-y-1.5">
+                      <div className="flex justify-between text-xs text-muted-foreground">
+                        <span>{tradesRunning ? "Running..." : "Completed"}</span>
+                        <span className="font-mono font-bold text-foreground">{tradesCompleted} / {tradesTotal}</span>
+                      </div>
+                      <div className="w-full h-2 bg-secondary/60 rounded-full overflow-hidden">
+                        <motion.div
+                          className="h-full bg-primary rounded-full"
+                          animate={{ width: tradesTotal > 0 ? `${(tradesCompleted / tradesTotal) * 100}%` : "0%" }}
+                          transition={{ duration: 0.3 }}
+                        />
+                      </div>
+                      {!tradesRunning && tradesCompleted > 0 && (
+                        <div className="flex gap-3 text-xs pt-1">
+                          <span className="text-emerald-400 font-bold">{tradeResults.won}W</span>
+                          <span className="text-red-400 font-bold">{tradeResults.lost}L</span>
+                          <span className={`font-mono font-bold ml-auto ${tradeResults.pnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+                            {tradeResults.pnl >= 0 ? "+" : ""}{tradeResults.pnl.toFixed(2)}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex gap-2">
+                    <Button
+                      onClick={handleRunNTrades}
+                      disabled={tradesRunning || buying}
+                      className="flex-1 h-10 font-bold text-sm gap-2 bg-primary/90 hover:bg-primary text-primary-foreground"
+                    >
+                      {tradesRunning
+                        ? <><RefreshCw className="w-3.5 h-3.5 animate-spin" /> Running {tradesCompleted}/{tradesTotal}</>
+                        : <><Play className="w-3.5 h-3.5" /> Run {tradeCount} Trades</>}
+                    </Button>
+                    {tradesRunning && (
+                      <Button
+                        onClick={() => { stopTradesRef.current = true; }}
+                        variant="outline"
+                        className="h-10 px-3 border-red-500/30 text-red-400 hover:bg-red-500/10"
+                      >
+                        <Square className="w-3.5 h-3.5" />
+                      </Button>
+                    )}
+                  </div>
+                  <p className="text-[10px] text-muted-foreground text-center">
+                    Runs the selected contract type {tradeCount} times sequentially · uses stake above
+                  </p>
                 </div>
               )}
 
