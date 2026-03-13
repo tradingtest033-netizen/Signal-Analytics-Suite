@@ -23,7 +23,7 @@ pnpm workspace monorepo using TypeScript.
 
 ### `artifacts/trading-platform` — React + Vite (served at `/`)
 
-Main web application with 5 pages:
+Main web application with 6 pages:
 - **Dashboard** (`/`) — Watchlist with live prices, portfolio PnL, latest signals
 - **Markets** (`/markets`) — OHLCV charts for stocks/crypto/forex/commodities
 - **AI Signals** (`/signals`) — Signal feed with buy/sell/hold/alert cards
