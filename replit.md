@@ -23,12 +23,30 @@ pnpm workspace monorepo using TypeScript.
 
 ### `artifacts/trading-platform` — React + Vite (served at `/`)
 
-Main web application with 6 pages:
-- **Dashboard** (`/`) — Watchlist with live prices, portfolio PnL, latest signals
-- **Markets** (`/markets`) — OHLCV charts for stocks/crypto/forex/commodities
+Main web application branded **Code6ixai Pro Suite · 3.0** (violet/amber, `#04060f` bg).
+
+Pages:
+- **Dashboard** (`/`) — Real Deriv account balance/win rate/P&L; live Volatility Market watchlist; AI signals generated from tick momentum; recent trade history
+- **Markets** (`/markets`) — ⚡ Volatility tab with real Deriv ticks + area chart; Crypto/Stocks/Forex/Commodities tabs with REST price data
 - **AI Signals** (`/signals`) — Signal feed with buy/sell/hold/alert cards
 - **Backtesting** (`/backtest`) — Run strategy backtests, view equity curves
 - **Performance** (`/performance`) — PnL, Sharpe, Sortino, drawdown metrics
+- **Live Trading** (`/deriv`) — Deriv WebSocket trading terminal with 9 active strategies:
+  - **Fusion** — CALL/PUT with configurable ±barrier offset (offset or absolute), AI-powered
+  - **SnipeX** — Precision digit targeting with animated digit board + mini price chart
+  - **EdgeX** — Over/Under digit threshold with tick-based signals
+  - **DigitX** — Even/Odd + Matches/Differs digit contracts with signal overlay
+  - **AccuX** — Accumulator contracts (0.01–0.05% growth rate)
+  - **RiseX** — Rise/Fall batch trading with configurable interval and stop controls
+  - **NexusBot** — ONETOUCH/NOTOUCH with live absolute barrier targeting
+  - **ShieldX** — Simultaneous CALL+PUT hedge with recovery mode (doubles stake after loss)
+  - **ScalpX** — High-frequency batch digit scalping (up to 10 trades, configurable gap)
+
+All strategies include: live mini SVG price chart, session P&L risk limits ($10 default), real Deriv account support (live + demo), toast trade notifications.
+
+`useDerivWS` hook: WebSocket connection to `wss://ws.derivws.com/websockets/v3?app_id=1089`; auto-authorizes with DERIV_API_TOKEN/DERIV_DEMO_TOKEN; ping every 25s; 3s auto-reconnect; stores `ticks`, `priceHistory` (200 entries), `tickHistory` (500), `openContracts`, `recentTrades`, `balance`.
+
+Known pre-existing TS errors (do not fix unless asked): Backtest.tsx, Performance.tsx, Signals.tsx (missing generated hooks in api-client-react).
 
 ### `artifacts/api-server` — Express 5 API (served at `/api`)
 

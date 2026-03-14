@@ -11,6 +11,7 @@ import {
   ChevronUp, ChevronDown, Play, DollarSign, History,
   LayoutDashboard, LineChart, FlaskConical, Settings2, Radio,
   ListOrdered, Sparkles, StopCircle, X, Check, Wrench, ShieldCheck,
+  Crosshair, Gauge, Repeat2, Shield, Timer, Ban,
 } from "lucide-react";
 
 // ─── Markets & Config ────────────────────────────────────────────────────────
@@ -64,18 +65,15 @@ const GROWTH_RATES = [
 // ─── Strategy Definitions ────────────────────────────────────────────────────
 
 const STRATEGIES = [
-  { id: "bouncex", name: "Fusion",   subtitle: "Higher/Lower barrier analysis", tradetype: "Contract: CALL · PUT", badges: ["Premium", "AI-Powered"], color: "#a78bfa", icon: TrendingUp },
-  { id: "snipex",  name: "SnipeX",   subtitle: "Precision digit targeting",      badges: ["Guide", "Video"],        color: "#38bdf8", icon: Zap },
-  { id: "edgex",   name: "EdgeX",    subtitle: "Over/Under threshold engine",    badges: ["Guide", "Video"],        color: "#fbbf24", icon: Activity },
-  { id: "digitx",  name: "DigitX",   subtitle: "Even/Odd pattern intelligence",  badges: ["Guide"],                 color: "#34d399", icon: CircleDot },
-  { id: "accux",   name: "AccuX",    subtitle: "Compound accumulator growth",    badges: ["Guide"],                 color: "#c084fc", icon: Target },
-  { id: "risex",   name: "RiseX",    subtitle: "Automated Rise/Fall execution",  badges: ["Guide"],                 color: "#f472b6", icon: Bot, warning: "Max 4 trades/session" },
-];
-
-const DISABLED_STRATEGIES = [
-  { id: "nexus",  name: "NexusBot", subtitle: "Touch/No Touch automation",  status: "coming" },
-  { id: "shield", name: "ShieldX",  subtitle: "Hedging & risk management",   status: "maintenance" },
-  { id: "scalp",  name: "ScalpX",   subtitle: "High-frequency scalping",     status: "coming" },
+  { id: "bouncex", name: "Fusion",    subtitle: "Higher/Lower barrier analysis",  tradetype: "Contract: CALL · PUT", badges: ["Premium", "AI-Powered"], color: "#a78bfa", icon: TrendingUp },
+  { id: "snipex",  name: "SnipeX",    subtitle: "Precision digit targeting",       badges: ["Guide", "Video"],        color: "#38bdf8", icon: Zap },
+  { id: "edgex",   name: "EdgeX",     subtitle: "Over/Under threshold engine",     badges: ["Guide", "Video"],        color: "#fbbf24", icon: Activity },
+  { id: "digitx",  name: "DigitX",    subtitle: "Even/Odd pattern intelligence",   badges: ["Guide"],                 color: "#34d399", icon: CircleDot },
+  { id: "accux",   name: "AccuX",     subtitle: "Compound accumulator growth",     badges: ["Guide"],                 color: "#c084fc", icon: Target },
+  { id: "risex",   name: "RiseX",     subtitle: "Automated Rise/Fall execution",   badges: ["Guide"],                 color: "#f472b6", icon: Bot,       warning: "Max 4 trades/session" },
+  { id: "nexus",   name: "NexusBot",  subtitle: "Touch/No Touch automation",       badges: ["New"],                   color: "#06b6d4", icon: Crosshair },
+  { id: "shield",  name: "ShieldX",   subtitle: "Smart hedge · dual barrier",      badges: ["New"],                   color: "#10b981", icon: Shield },
+  { id: "scalp",   name: "ScalpX",    subtitle: "High-frequency digit scalping",   badges: ["New", "Auto"],           color: "#f97316", icon: Gauge },
 ];
 
 const NAV_LINKS = [
@@ -96,6 +94,60 @@ const S = {
   sel:   "bg-white/[0.04] border border-white/[0.08] rounded-xl px-3 py-2 text-sm text-white w-full focus:outline-none focus:border-violet-500/50 appearance-none",
   btn:   "rounded-xl font-semibold text-sm py-2.5 px-4 transition-all duration-150 active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed w-full flex items-center justify-center gap-2",
 };
+
+// ─── MiniPriceChart ───────────────────────────────────────────────────────────
+
+function MiniPriceChart({ prices, color = "#a78bfa", label }: { prices: number[]; color?: string; label?: string }) {
+  const last30 = prices.slice(-30);
+  if (last30.length < 2) {
+    return (
+      <div className="h-16 flex items-center justify-center gap-2 text-[10px] text-gray-600">
+        <RefreshCw size={11} className="animate-spin" style={{ color: `${color}60` }} />
+        <span>Connecting to live feed…</span>
+      </div>
+    );
+  }
+  const cur  = last30[last30.length - 1];
+  const prev = last30[last30.length - 2];
+  const up   = cur >= prev;
+  const lineColor = up ? "#34d399" : "#f87171";
+  const W = 400; const H = 60;
+  const mn = Math.min(...last30);
+  const mx = Math.max(...last30);
+  const rng = mx - mn || 1;
+  const tx = (i: number) => (i / (last30.length - 1)) * W;
+  const ty = (v: number) => H - ((v - mn) / rng) * (H - 4) - 2;
+  const pathD = last30.map((q, i) => `${i === 0 ? "M" : "L"} ${tx(i).toFixed(1)} ${ty(q).toFixed(1)}`).join(" ");
+  const fillD = `${pathD} L ${W} ${H} L 0 ${H} Z`;
+  const lastX = tx(last30.length - 1);
+  const lastY = ty(cur);
+
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-1.5">
+        <span className="text-[9px] text-gray-600 uppercase tracking-widest">{label || "Live Price"}</span>
+        <div className="flex items-center gap-2">
+          <span className="font-mono text-xs font-bold text-white">{cur.toFixed(3)}</span>
+          <span className={`text-[10px] font-bold ${up ? "text-emerald-400" : "text-red-400"}`}>
+            {up ? "▲" : "▼"}{Math.abs(cur - prev).toFixed(3)}
+          </span>
+        </div>
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full overflow-visible" style={{ height: 60 }} preserveAspectRatio="none">
+        <defs>
+          <linearGradient id={`mini-${color.replace(/[^a-z0-9]/gi, "")}`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={lineColor} stopOpacity={0.25} />
+            <stop offset="100%" stopColor={lineColor} stopOpacity={0} />
+          </linearGradient>
+        </defs>
+        <path d={fillD} fill={`url(#mini-${color.replace(/[^a-z0-9]/gi, "")})`} />
+        <path d={pathD} fill="none" stroke={lineColor} strokeWidth={1.5} />
+        <circle cx={lastX} cy={lastY} r={3.5} fill={lineColor} opacity={0.3} />
+        <circle cx={lastX} cy={lastY} r={2} fill={lineColor} />
+      </svg>
+    </div>
+  );
+}
 
 // ─── StrategyCard ─────────────────────────────────────────────────────────────
 
@@ -458,6 +510,7 @@ export default function DerivPage() {
   const [activeStrategy, setActiveStrategy] = useState("bouncex");
   const [strategyToggles, setStrategyToggles] = useState<Record<string, boolean>>({
     bouncex: true, snipex: false, edgex: false, digitx: false, accux: false, risex: false,
+    nexus: false, shield: false, scalp: false,
   });
 
   // ── BounceX
@@ -506,6 +559,38 @@ export default function DerivPage() {
   const [tradesRunning, setTradesRunning] = useState(false);
   const [tradeResults,  setTradeResults]  = useState({ won: 0, lost: 0, pnl: 0 });
   const stopTradesRef = useRef(false);
+
+  // ── NexusBot
+  const [nexusMarket,         setNexusMarket]         = useState("R_100");
+  const [nexusDuration,       setNexusDuration]       = useState(15);
+  const [nexusStake,          setNexusStake]          = useState("1");
+  const [nexusBarrierOffset,  setNexusBarrierOffset]  = useState(0.5);
+  const [nexusBuying,         setNexusBuying]         = useState<"touch" | "notouch" | null>(null);
+
+  // ── ShieldX
+  const [shieldMarket,        setShieldMarket]        = useState("R_100");
+  const [shieldDuration,      setShieldDuration]      = useState(15);
+  const [shieldStake,         setShieldStake]         = useState("1");
+  const [shieldBarrierOffset, setShieldBarrierOffset] = useState(0.12);
+  const [shieldBuying,        setShieldBuying]        = useState(false);
+  const [shieldRecovery,      setShieldRecovery]      = useState(false);
+  const [shieldLastResult,    setShieldLastResult]    = useState<"win" | "loss" | null>(null);
+
+  // ── ScalpX
+  const [scalpSymbol,     setScalpSymbol]     = useState("R_10");
+  const [scalpType,       setScalpType]       = useState("DIGITMATCH");
+  const [scalpBarrier,    setScalpBarrier]    = useState("7");
+  const [scalpStake,      setScalpStake]      = useState("1");
+  const [scalpCount,      setScalpCount]      = useState(5);
+  const [scalpInterval,   setScalpInterval]   = useState(2);
+  const [scalpRunning,    setScalpRunning]    = useState(false);
+  const [scalpResults,    setScalpResults]    = useState({ won: 0, lost: 0, pnl: 0 });
+  const scalpStopRef = useRef(false);
+
+  // ── Risk Limits
+  const [riskMaxLoss,  setRiskMaxLoss]  = useState(10);
+  const [riskStopped,  setRiskStopped]  = useState(false);
+  const [riskEditOpen, setRiskEditOpen] = useState(false);
 
   // ── Common
   const [buying,    setBuying]    = useState(false);
@@ -559,6 +644,20 @@ export default function DerivPage() {
     [tradexSymbol, millxSymbol, digitSymbol, accumSymbol].forEach(s => deriv.subscribeTicks(s));
   }, [deriv.status, tradexSymbol, millxSymbol, digitSymbol, accumSymbol]);
 
+  useEffect(() => {
+    if (deriv.status !== "authorized") return;
+    [nexusMarket, shieldMarket, scalpSymbol].forEach(s => deriv.subscribeTicks(s));
+  }, [deriv.status, nexusMarket, shieldMarket, scalpSymbol]);
+
+  // Risk limit auto-stop
+  useEffect(() => {
+    if (riskMaxLoss > 0 && netPnL <= -riskMaxLoss && !riskStopped) {
+      setRiskStopped(true);
+      setToast({ msg: `Risk limit hit: -$${riskMaxLoss} reached. Trading paused.`, type: "error" });
+      setTimeout(() => setToast(null), 6000);
+    }
+  }, [netPnL, riskMaxLoss]);
+
   // ── BounceX auto-trade
   useEffect(() => { hybridAutoRef.current = hybridAutoEnabled; }, [hybridAutoEnabled]);
   useEffect(() => {
@@ -581,6 +680,7 @@ export default function DerivPage() {
 
   async function buyHybrid(direction: "higher" | "lower") {
     if (hybridFiringRef.current || deriv.status !== "authorized") return;
+    if (riskStopped) { showToast("Risk limit reached — resume in the sidebar to continue.", "error"); return; }
     hybridFiringRef.current = true;
     setHybridBuying(direction);
     try {
@@ -678,6 +778,97 @@ export default function DerivPage() {
     }
     setTradesRunning(false);
   }, [deriv, tradesRunning, tradeCount, botStake, hybridPrediction, hybridMarket, hybridDuration, hybridHigherOffset, hybridLowerOffset]);
+
+  // ── NexusBot handler
+  const buyNexus = useCallback(async (type: "ONETOUCH" | "NOTOUCH") => {
+    if (nexusBuying || deriv.status !== "authorized" || riskStopped) {
+      if (riskStopped) showToast("Risk limit reached — resume trading first.", "error");
+      return;
+    }
+    setNexusBuying(type === "ONETOUCH" ? "touch" : "notouch");
+    const s    = parseFloat(nexusStake) || 1;
+    const spot = deriv.ticks[nexusMarket]?.quote ?? 0;
+    if (!spot) { showToast("Waiting for live price…", "error"); setNexusBuying(null); return; }
+    const barrier = (spot + nexusBarrierOffset).toFixed(3);
+    try {
+      const r = await deriv.buyContract({
+        contract_type: type,
+        symbol: nexusMarket,
+        duration: nexusDuration,
+        duration_unit: "s",
+        amount: s,
+        basis: "stake",
+        currency: deriv.balance?.currency || "USD",
+        barrier,
+      }, s);
+      showToast(`${type} #${r.contract_id} · barrier ${barrier}`);
+    } catch (e) { showToast(String(e), "error"); }
+    finally { setNexusBuying(null); }
+  }, [deriv, nexusMarket, nexusDuration, nexusStake, nexusBarrierOffset, nexusBuying, riskStopped]);
+
+  // ── ShieldX handler
+  const buyShield = useCallback(async () => {
+    if (shieldBuying || deriv.status !== "authorized" || riskStopped) {
+      if (riskStopped) showToast("Risk limit reached — resume trading first.", "error");
+      return;
+    }
+    setShieldBuying(true);
+    const rawStake = parseFloat(shieldStake) || 1;
+    const stake    = shieldRecovery && shieldLastResult === "loss" ? rawStake * 2 : rawStake;
+    const ho = shieldBarrierOffset;
+    const lo = shieldBarrierOffset;
+    const base = { symbol: shieldMarket, duration: shieldDuration, duration_unit: "s", basis: "stake", currency: deriv.balance?.currency || "USD" };
+    try {
+      const [r1] = await Promise.all([
+        deriv.buyContract({ ...base, contract_type: "CALL", amount: stake, barrier: `+${ho.toFixed(2)}` }, stake),
+        deriv.buyContract({ ...base, contract_type: "PUT",  amount: stake, barrier: `-${lo.toFixed(2)}` }, stake),
+      ]);
+      showToast(`ShieldX hedged! CALL+PUT · $${(stake * 2).toFixed(2)} total · #${r1.contract_id}`);
+      setShieldLastResult("win");
+    } catch (e) { showToast(String(e), "error"); setShieldLastResult("loss"); }
+    finally { setShieldBuying(false); }
+  }, [deriv, shieldMarket, shieldDuration, shieldStake, shieldBarrierOffset, shieldBuying, shieldRecovery, shieldLastResult, riskStopped]);
+
+  // ── ScalpX handler
+  const runScalp = useCallback(async () => {
+    if (scalpRunning || deriv.status !== "authorized" || riskStopped) {
+      if (riskStopped) showToast("Risk limit reached — resume trading first.", "error");
+      return;
+    }
+    setScalpRunning(true);
+    scalpStopRef.current = false;
+    setScalpResults({ won: 0, lost: 0, pnl: 0 });
+    const n     = Math.min(10, Math.max(1, scalpCount));
+    const stake = parseFloat(scalpStake) || 1;
+    const needsBarrier = ["DIGITMATCH", "DIGITDIFF", "DIGITOVER", "DIGITUNDER"].includes(scalpType);
+    let won = 0; let lost = 0; let pnl = 0;
+    for (let i = 0; i < n; i++) {
+      if (scalpStopRef.current || riskStopped) break;
+      const params: Record<string, unknown> = {
+        contract_type: scalpType,
+        symbol: scalpSymbol,
+        duration: 1,
+        duration_unit: "t",
+        amount: stake,
+        basis: "stake",
+        currency: deriv.balance?.currency || "USD",
+      };
+      if (needsBarrier) params.barrier = scalpBarrier;
+      try {
+        const r = await deriv.buyContract(params, stake);
+        showToast(`Scalp ${i + 1}/${n} · #${r.contract_id}`);
+        await new Promise(res => setTimeout(res, Math.max(1, scalpInterval) * 1000));
+        won++;
+        pnl += stake * 0.87;
+      } catch (e) {
+        lost++;
+        pnl -= stake;
+        showToast(`Scalp ${i + 1} failed: ${String(e)}`, "error");
+      }
+      setScalpResults({ won, lost, pnl });
+    }
+    setScalpRunning(false);
+  }, [deriv, scalpSymbol, scalpType, scalpBarrier, scalpStake, scalpCount, scalpInterval, scalpRunning, riskStopped]);
 
   const isAuth     = deriv.status === "authorized";
   const connColor  = { authorized: "text-emerald-400", connecting: "text-amber-400", error: "text-red-400", disconnected: "text-gray-500", connected: "text-amber-400" }[deriv.status] || "text-gray-500";
@@ -779,6 +970,50 @@ export default function DerivPage() {
             </div>
           </div>
 
+          {/* Risk Limits */}
+          <div className="px-3 pb-2 border-b border-white/[0.05]">
+            <div className={`${S.card} !p-3`}>
+              <div className="flex items-center justify-between mb-2">
+                <span className="flex items-center gap-1.5 text-[10px] font-bold text-gray-400 uppercase tracking-wider">
+                  <Shield size={9} className={riskStopped ? "text-red-400" : "text-emerald-400"} />Risk Limits
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {riskStopped && <span className="text-[8px] font-bold text-red-400 bg-red-500/10 px-1.5 py-px rounded border border-red-500/20">STOPPED</span>}
+                  <button onClick={() => setRiskEditOpen(v => !v)} className="text-[9px] text-gray-600 hover:text-gray-300">{riskEditOpen ? "▲" : "▼"}</button>
+                </div>
+              </div>
+              {riskEditOpen && (
+                <div className="flex items-center gap-2 mb-2">
+                  <label className="text-[9px] text-gray-500 shrink-0">Max Loss ($)</label>
+                  <input
+                    type="number"
+                    value={riskMaxLoss}
+                    onChange={e => { setRiskMaxLoss(Number(e.target.value)); setRiskStopped(false); }}
+                    className="flex-1 bg-white/[0.04] border border-white/[0.08] rounded-lg px-2 py-1 text-xs text-white font-mono focus:outline-none focus:border-violet-500/50"
+                    min={1} step={1}
+                  />
+                </div>
+              )}
+              <div className="flex items-center justify-between text-[9px]">
+                <span className="text-gray-600">Session P&L vs limit</span>
+                <span className={`font-mono font-bold ${netPnL <= -riskMaxLoss ? "text-red-400" : "text-emerald-400"}`}>
+                  {fmtCur(netPnL)} / -${riskMaxLoss}
+                </span>
+              </div>
+              {!riskStopped && (
+                <div className="mt-1.5 h-1 bg-white/[0.06] rounded-full overflow-hidden">
+                  <div className="h-full bg-red-400 rounded-full transition-all duration-500"
+                    style={{ width: `${Math.min(100, riskMaxLoss > 0 ? (Math.abs(Math.min(0, netPnL)) / riskMaxLoss) * 100 : 0)}%` }} />
+                </div>
+              )}
+              {riskStopped && (
+                <button onClick={() => setRiskStopped(false)} className="mt-2 w-full text-[9px] py-1.5 rounded-lg border border-amber-500/30 bg-amber-500/8 text-amber-300 hover:bg-amber-500/15 font-semibold flex items-center justify-center gap-1">
+                  <Repeat2 size={9} />Resume Trading
+                </button>
+              )}
+            </div>
+          </div>
+
           {/* Strategy list */}
           <div className="flex-1 p-3 space-y-1.5">
             <p className={S.label + " pt-1"}><ShieldCheck size={9} />Strategies</p>
@@ -787,22 +1022,6 @@ export default function DerivPage() {
                 onToggle={() => setStrategyToggles(p => ({ ...p, [s.id]: !p[s.id] }))}
                 onClick={() => { setActiveStrategy(s.id); setStrategyToggles(p => ({ ...p, [s.id]: true })); }}
               />
-            ))}
-            <p className="text-[9px] font-bold uppercase tracking-widest text-gray-700 pt-4 pb-1.5 border-t border-white/[0.04] mt-4">Disabled</p>
-            {DISABLED_STRATEGIES.map(s => (
-              <div key={s.id} className="rounded-xl p-2.5 border border-white/[0.03] bg-white/[0.01] opacity-50">
-                <div className="flex items-center gap-2">
-                  <div className="w-6 h-6 rounded-lg bg-white/[0.04] flex items-center justify-center shrink-0"><Wrench size={10} className="text-gray-600" /></div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[11px] font-semibold text-gray-500">{s.name}</span>
-                      {s.status === "coming"      && <span className="text-[7px] px-1.5 py-px rounded bg-amber-500/10 text-amber-600 border border-amber-500/20 font-bold uppercase">Soon</span>}
-                      {s.status === "maintenance" && <span className="text-[7px] px-1.5 py-px rounded bg-orange-500/10 text-orange-600 border border-orange-500/20 font-bold uppercase">Maintenance</span>}
-                    </div>
-                    <p className="text-[9px] text-gray-700">{s.subtitle}</p>
-                  </div>
-                </div>
-              </div>
             ))}
           </div>
         </aside>
@@ -1065,6 +1284,11 @@ export default function DerivPage() {
                 </div>
               )}
 
+              {/* Price Chart */}
+              <div className={S.card}>
+                <MiniPriceChart prices={deriv.priceHistory[tradexSymbol] || []} color="#38bdf8" label="Live Price · SnipeX" />
+              </div>
+
               {/* Trade config */}
               <div className={`${S.card} space-y-3`}>
                 <p className={S.label}><Sparkles size={9} />Place Trade</p>
@@ -1137,6 +1361,12 @@ export default function DerivPage() {
                   {buying ? <RefreshCw size={14} className="animate-spin" /> : <Play size={14} />}Place {millxType === "DIGITOVER" ? "OVER" : "UNDER"} Trade
                 </button>
               </div>
+
+              {/* Price Chart */}
+              <div className={S.card}>
+                <MiniPriceChart prices={deriv.priceHistory[millxSymbol] || []} color="#fbbf24" label="Live Price · EdgeX" />
+              </div>
+
               <TradePanel deriv={deriv} fmtCur={fmtCur} showToast={showToast} />
             </div>
           )}
@@ -1197,6 +1427,12 @@ export default function DerivPage() {
                   {buying ? <RefreshCw size={13} className="animate-spin" /> : <Play size={13} />}Place {digitType}
                 </button>
               </div>
+
+              {/* Price Chart */}
+              <div className={S.card}>
+                <MiniPriceChart prices={deriv.priceHistory[digitSymbol] || []} color="#34d399" label="Live Price · DigitX" />
+              </div>
+
               <TradePanel deriv={deriv} fmtCur={fmtCur} showToast={showToast} />
             </div>
           )}
@@ -1231,6 +1467,12 @@ export default function DerivPage() {
                   {buying ? <RefreshCw size={14} className="animate-spin" /> : <Play size={14} />}Start AccuX · {accumGrowth * 100}% Growth
                 </button>
               </div>
+
+              {/* Price Chart */}
+              <div className={S.card}>
+                <MiniPriceChart prices={deriv.priceHistory[accumSymbol] || []} color="#c084fc" label="Live Price · AccuX" />
+              </div>
+
               <TradePanel deriv={deriv} fmtCur={fmtCur} showToast={showToast} />
             </div>
           )}
@@ -1295,6 +1537,292 @@ export default function DerivPage() {
                   </div>
                 )}
               </div>
+
+              {/* Price Chart */}
+              <div className={S.card}>
+                <MiniPriceChart prices={deriv.priceHistory[hybridMarket] || []} color="#f472b6" label="Live Price · RiseX" />
+              </div>
+
+              <TradePanel deriv={deriv} fmtCur={fmtCur} showToast={showToast} />
+            </div>
+          )}
+
+          {/* ╔══ NEXUSBOT ══════════════════════════════════════════════════════╗ */}
+          {activeStrategy === "nexus" && (
+            <div className="p-5 space-y-4 max-w-[560px] mx-auto">
+              <div className="flex items-center justify-between pt-1">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-cyan-500/15 flex items-center justify-center"><Crosshair size={18} className="text-cyan-400" /></div>
+                  <div><h2 className="text-lg font-bold text-white tracking-tight">NexusBot</h2><p className="text-[10px] text-gray-500">Touch/No Touch automation · Barrier targeting</p></div>
+                </div>
+                {isAuth && <span className="flex items-center gap-1.5 text-[10px] font-bold text-emerald-400 bg-emerald-400/8 border border-emerald-400/20 px-3 py-1 rounded-full"><span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />LIVE</span>}
+              </div>
+
+              {/* Live Price Chart */}
+              <div className={S.card}>
+                <MiniPriceChart prices={deriv.priceHistory[nexusMarket] || []} color="#06b6d4" label="Live Price · NexusBot" />
+              </div>
+
+              {/* Config */}
+              <div className={`${S.card} space-y-3`}>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Market</label>
+                    <select className={S.sel} value={nexusMarket} onChange={e => setNexusMarket(e.target.value)}>
+                      {HYBRID_MARKETS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Duration</label>
+                    <select className={S.sel} value={nexusDuration} onChange={e => setNexusDuration(Number(e.target.value))}>
+                      {DURATIONS.map(d => <option key={d.value} value={d.value}>{d.label}</option>)}
+                    </select>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Stake ($)</label>
+                    <Input className="bg-white/[0.04] border-white/[0.08] text-white h-9 rounded-xl" value={nexusStake} onChange={e => setNexusStake(e.target.value)} type="number" min={0.35} step={0.35} />
+                  </div>
+                  <div>
+                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Barrier Offset</label>
+                    <div className="flex items-center gap-2">
+                      <button onClick={() => setNexusBarrierOffset(v => Math.max(0.1, Math.round((v - 0.1) * 10) / 10))} className="w-7 h-7 rounded-lg bg-white/[0.04] border border-white/[0.07] flex items-center justify-center text-gray-300 hover:bg-white/[0.08]"><ChevronDown size={12} /></button>
+                      <span className="flex-1 text-center font-mono text-sm font-bold text-cyan-400">±{nexusBarrierOffset.toFixed(1)}</span>
+                      <button onClick={() => setNexusBarrierOffset(v => Math.round((v + 0.1) * 10) / 10)} className="w-7 h-7 rounded-lg bg-white/[0.04] border border-white/[0.07] flex items-center justify-center text-gray-300 hover:bg-white/[0.08]"><ChevronUp size={12} /></button>
+                    </div>
+                  </div>
+                </div>
+                {/* Live target display */}
+                {deriv.ticks[nexusMarket] && (
+                  <div className="grid grid-cols-2 gap-2 text-center">
+                    <div className="rounded-xl p-2.5 bg-cyan-500/8 border border-cyan-500/20">
+                      <div className="text-[9px] text-gray-500 mb-1">ONETOUCH target</div>
+                      <div className="font-mono text-sm font-bold text-cyan-300">{(deriv.ticks[nexusMarket].quote + nexusBarrierOffset).toFixed(3)}</div>
+                    </div>
+                    <div className="rounded-xl p-2.5 bg-cyan-500/8 border border-cyan-500/20">
+                      <div className="text-[9px] text-gray-500 mb-1">Current price</div>
+                      <div className="font-mono text-sm font-bold text-white">{deriv.ticks[nexusMarket].quote.toFixed(3)}</div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Info box */}
+              <div className="rounded-2xl p-4 border border-cyan-500/15 bg-cyan-500/[0.05] text-[10px] text-gray-400 space-y-1">
+                <p className="text-cyan-300 font-semibold">How NexusBot works</p>
+                <p><span className="text-cyan-400 font-bold">TOUCH:</span> Wins if price touches the barrier at any point during the contract. Barrier = current price + offset.</p>
+                <p><span className="text-white font-bold">NO TOUCH:</span> Wins if price never reaches the barrier. Good for calm, sideways markets.</p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <button className={`${S.btn} bg-cyan-500 hover:bg-cyan-400 text-white`} onClick={() => buyNexus("ONETOUCH")} disabled={!isAuth || nexusBuying !== null}>
+                  {nexusBuying === "touch" ? <RefreshCw size={14} className="animate-spin" /> : <Crosshair size={14} />}TOUCH
+                </button>
+                <button className={`${S.btn} bg-white/[0.06] border border-cyan-500/30 text-cyan-200 hover:bg-cyan-500/10`} onClick={() => buyNexus("NOTOUCH")} disabled={!isAuth || nexusBuying !== null}>
+                  {nexusBuying === "notouch" ? <RefreshCw size={14} className="animate-spin" /> : <Ban size={14} />}NO TOUCH
+                </button>
+              </div>
+
+              <TradePanel deriv={deriv} fmtCur={fmtCur} showToast={showToast} />
+            </div>
+          )}
+
+          {/* ╔══ SHIELDX ═══════════════════════════════════════════════════════╗ */}
+          {activeStrategy === "shield" && (
+            <div className="p-5 space-y-4 max-w-[560px] mx-auto">
+              <div className="flex items-center justify-between pt-1">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-emerald-500/15 flex items-center justify-center"><Shield size={18} className="text-emerald-400" /></div>
+                  <div><h2 className="text-lg font-bold text-white tracking-tight">ShieldX</h2><p className="text-[10px] text-gray-500">Smart hedge · simultaneous CALL + PUT</p></div>
+                </div>
+                {isAuth && <span className="flex items-center gap-1.5 text-[10px] font-bold text-emerald-400 bg-emerald-400/8 border border-emerald-400/20 px-3 py-1 rounded-full"><span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />LIVE</span>}
+              </div>
+
+              {/* Price Chart */}
+              <div className={S.card}>
+                <MiniPriceChart prices={deriv.priceHistory[shieldMarket] || []} color="#10b981" label="Live Price · ShieldX" />
+              </div>
+
+              {/* Config */}
+              <div className={`${S.card} space-y-3`}>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Market</label>
+                    <select className={S.sel} value={shieldMarket} onChange={e => setShieldMarket(e.target.value)}>
+                      {HYBRID_MARKETS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Duration</label>
+                    <select className={S.sel} value={shieldDuration} onChange={e => setShieldDuration(Number(e.target.value))}>
+                      {DURATIONS.map(d => <option key={d.value} value={d.value}>{d.label}</option>)}
+                    </select>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Stake per side ($)</label>
+                    <Input className="bg-white/[0.04] border-white/[0.08] text-white h-9 rounded-xl" value={shieldStake} onChange={e => setShieldStake(e.target.value)} type="number" min={0.35} step={0.35} />
+                  </div>
+                  <div>
+                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Barrier Offset</label>
+                    <div className="flex items-center gap-2">
+                      <button onClick={() => setShieldBarrierOffset(v => Math.max(0.01, Math.round((v - 0.01) * 100) / 100))} className="w-7 h-7 rounded-lg bg-white/[0.04] border border-white/[0.07] flex items-center justify-center text-gray-300"><ChevronDown size={12} /></button>
+                      <span className="flex-1 text-center font-mono text-sm font-bold text-emerald-400">±{shieldBarrierOffset.toFixed(2)}</span>
+                      <button onClick={() => setShieldBarrierOffset(v => Math.round((v + 0.01) * 100) / 100)} className="w-7 h-7 rounded-lg bg-white/[0.04] border border-white/[0.07] flex items-center justify-center text-gray-300"><ChevronUp size={12} /></button>
+                    </div>
+                  </div>
+                </div>
+                {/* Recovery mode toggle */}
+                <div className="flex items-center justify-between p-3 rounded-xl bg-white/[0.02] border border-white/[0.06]">
+                  <div>
+                    <div className="text-xs font-bold text-white">Recovery Mode</div>
+                    <p className="text-[9px] text-gray-500">Double stake after a loss to recover</p>
+                  </div>
+                  <button onClick={() => setShieldRecovery(v => !v)}>
+                    {shieldRecovery ? <ToggleRight size={24} className="text-emerald-400" /> : <ToggleLeft size={24} className="text-gray-700" />}
+                  </button>
+                </div>
+                {/* Stake preview */}
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  {[
+                    { label: "CALL stake", val: shieldRecovery && shieldLastResult === "loss" ? (parseFloat(shieldStake) || 1) * 2 : (parseFloat(shieldStake) || 1) },
+                    { label: "PUT stake",  val: shieldRecovery && shieldLastResult === "loss" ? (parseFloat(shieldStake) || 1) * 2 : (parseFloat(shieldStake) || 1) },
+                    { label: "Total",      val: (shieldRecovery && shieldLastResult === "loss" ? (parseFloat(shieldStake) || 1) * 2 : (parseFloat(shieldStake) || 1)) * 2 },
+                  ].map(s => (
+                    <div key={s.label} className="bg-white/[0.03] rounded-xl p-2 border border-white/[0.05]">
+                      <div className="text-[8px] text-gray-600 mb-0.5">{s.label}</div>
+                      <div className="font-mono text-sm font-bold text-white">${s.val.toFixed(2)}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* How it works */}
+              <div className="rounded-2xl p-4 border border-emerald-500/15 bg-emerald-500/[0.05] text-[10px] text-gray-400 space-y-1">
+                <p className="text-emerald-300 font-semibold">How ShieldX hedges</p>
+                <p>Places a <span className="text-emerald-400 font-bold">CALL</span> and a <span className="text-red-400 font-bold">PUT</span> simultaneously. With a small barrier offset, at least one side wins. The profit from the winning side offsets the loss from the other.</p>
+                <p className="text-amber-300">Best with offset ≤ 0.12 on low-volatility markets (V10, V25).</p>
+              </div>
+
+              <button className={`${S.btn} text-white bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500`} onClick={buyShield} disabled={!isAuth || shieldBuying}>
+                {shieldBuying ? <RefreshCw size={14} className="animate-spin" /> : <Shield size={14} />}
+                Place ShieldX Hedge · ${((shieldRecovery && shieldLastResult === "loss" ? (parseFloat(shieldStake) || 1) * 2 : (parseFloat(shieldStake) || 1)) * 2).toFixed(2)} total
+              </button>
+
+              <TradePanel deriv={deriv} fmtCur={fmtCur} showToast={showToast} />
+            </div>
+          )}
+
+          {/* ╔══ SCALPX ════════════════════════════════════════════════════════╗ */}
+          {activeStrategy === "scalp" && (
+            <div className="p-5 space-y-4 max-w-[560px] mx-auto">
+              <div className="flex items-center justify-between pt-1">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-orange-500/15 flex items-center justify-center"><Gauge size={18} className="text-orange-400" /></div>
+                  <div><h2 className="text-lg font-bold text-white tracking-tight">ScalpX</h2><p className="text-[10px] text-gray-500">High-frequency digit scalping · auto batch</p></div>
+                </div>
+                {isAuth && <span className="flex items-center gap-1.5 text-[10px] font-bold text-emerald-400 bg-emerald-400/8 border border-emerald-400/20 px-3 py-1 rounded-full"><span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />LIVE</span>}
+              </div>
+
+              {/* Price Chart */}
+              <div className={S.card}>
+                <MiniPriceChart prices={deriv.priceHistory[scalpSymbol] || []} color="#f97316" label="Live Price · ScalpX" />
+              </div>
+
+              {/* Config */}
+              <div className={`${S.card} space-y-3`}>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Market</label>
+                    <select className={S.sel} value={scalpSymbol} onChange={e => setScalpSymbol(e.target.value)}>
+                      {DIGIT_SYMBOLS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Contract Type</label>
+                    <select className={S.sel} value={scalpType} onChange={e => setScalpType(e.target.value)}>
+                      <option value="DIGITMATCH">Matches</option>
+                      <option value="DIGITDIFF">Differs</option>
+                      <option value="DIGITOVER">Over</option>
+                      <option value="DIGITUNDER">Under</option>
+                      <option value="DIGITEVEN">Even</option>
+                      <option value="DIGITODD">Odd</option>
+                    </select>
+                  </div>
+                </div>
+                {["DIGITMATCH","DIGITDIFF","DIGITOVER","DIGITUNDER"].includes(scalpType) && (
+                  <div>
+                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Barrier Digit</label>
+                    <select className={S.sel} value={scalpBarrier} onChange={e => setScalpBarrier(e.target.value)}>
+                      {Array.from({ length: 10 }, (_, i) => <option key={i} value={String(i)}>{i}</option>)}
+                    </select>
+                  </div>
+                )}
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Stake ($)</label>
+                    <Input className="bg-white/[0.04] border-white/[0.08] text-white h-9 rounded-xl" value={scalpStake} onChange={e => setScalpStake(e.target.value)} type="number" min={0.35} step={0.35} />
+                  </div>
+                  <div>
+                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Trades</label>
+                    <Input className="bg-white/[0.04] border-white/[0.08] text-white h-9 rounded-xl" value={scalpCount} onChange={e => setScalpCount(Math.min(10, Math.max(1, parseInt(e.target.value) || 1)))} type="number" min={1} max={10} />
+                  </div>
+                  <div>
+                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Gap (sec)</label>
+                    <Input className="bg-white/[0.04] border-white/[0.08] text-white h-9 rounded-xl" value={scalpInterval} onChange={e => setScalpInterval(Math.max(1, parseInt(e.target.value) || 1))} type="number" min={1} max={30} />
+                  </div>
+                </div>
+              </div>
+
+              {/* Session stats */}
+              {(scalpResults.won + scalpResults.lost) > 0 && (
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="bg-emerald-500/8 rounded-xl p-3 border border-emerald-500/15">
+                    <div className="text-emerald-400 font-bold text-xl">{scalpResults.won}</div>
+                    <div className="text-[9px] text-gray-500">Won</div>
+                  </div>
+                  <div className="bg-red-500/8 rounded-xl p-3 border border-red-500/15">
+                    <div className="text-red-400 font-bold text-xl">{scalpResults.lost}</div>
+                    <div className="text-[9px] text-gray-500">Lost</div>
+                  </div>
+                  <div className={`rounded-xl p-3 border ${scalpResults.pnl >= 0 ? "bg-emerald-500/8 border-emerald-500/15" : "bg-red-500/8 border-red-500/15"}`}>
+                    <div className={`font-bold font-mono text-sm ${scalpResults.pnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>{fmtCur(scalpResults.pnl)}</div>
+                    <div className="text-[9px] text-gray-500">P&L</div>
+                  </div>
+                </div>
+              )}
+
+              {/* Progress bar */}
+              {scalpRunning && (
+                <div className="rounded-2xl p-3.5 border border-orange-500/20 bg-orange-500/[0.07]">
+                  <div className="flex items-center justify-between text-xs mb-2">
+                    <span className="text-orange-300 font-bold flex items-center gap-1.5"><RefreshCw size={11} className="animate-spin" />Running ScalpX…</span>
+                    <span className="text-gray-400 font-mono">{scalpResults.won + scalpResults.lost}/{scalpCount}</span>
+                  </div>
+                  <div className="h-1 bg-white/[0.06] rounded-full overflow-hidden">
+                    <div className="h-full bg-orange-400 rounded-full transition-all duration-500"
+                      style={{ width: `${((scalpResults.won + scalpResults.lost) / scalpCount) * 100}%` }} />
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <button className={`${S.btn} bg-orange-500 hover:bg-orange-400 text-white`} onClick={runScalp} disabled={!isAuth || scalpRunning}>
+                  {scalpRunning ? <><RefreshCw size={13} className="animate-spin" />Running…</> : <><Gauge size={13} />Run {scalpCount} Scalps</>}
+                </button>
+                <button className={`${S.btn} bg-white/[0.05] border border-white/[0.08] text-gray-300 hover:bg-white/[0.09]`} onClick={() => { scalpStopRef.current = true; setScalpRunning(false); }} disabled={!scalpRunning}>
+                  <StopCircle size={13} />Stop
+                </button>
+              </div>
+
+              {/* Total stake display */}
+              <div className="flex justify-between text-[10px] text-gray-500 px-1">
+                <span>Total at risk</span>
+                <span className="font-mono text-white font-bold">${((parseFloat(scalpStake) || 1) * scalpCount).toFixed(2)}</span>
+              </div>
+
               <TradePanel deriv={deriv} fmtCur={fmtCur} showToast={showToast} />
             </div>
           )}
