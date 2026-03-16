@@ -574,10 +574,19 @@ function TradePanel({ deriv, fmtCur, showToast }: {
   fmtCur: (v: number) => string;
   showToast: (m: string, t?: "success" | "error") => void;
 }) {
+  const [tradeFilter, setTradeFilter] = useState<"all" | "wins" | "losses">("all");
+  const [expandedTrade, setExpandedTrade] = useState<number | null>(null);
+
   const wins   = deriv.recentTrades.filter(t => (t.profit ?? 0) > 0).length;
   const losses = deriv.recentTrades.filter(t => (t.profit ?? 0) < 0).length;
   const net    = deriv.recentTrades.reduce((s, t) => s + (t.profit ?? 0), 0);
-  const wr     = deriv.recentTrades.length > 0 ? Math.round((wins / deriv.recentTrades.length) * 100) : 0;
+  const wr     = deriv.recentTrades.length > 0 ? (wins / deriv.recentTrades.length) * 100 : 0;
+
+  const filteredTrades = tradeFilter === "wins"
+    ? deriv.recentTrades.filter(t => (t.profit ?? 0) > 0)
+    : tradeFilter === "losses"
+      ? deriv.recentTrades.filter(t => (t.profit ?? 0) < 0)
+      : deriv.recentTrades;
 
   return (
     <>
@@ -622,80 +631,135 @@ function TradePanel({ deriv, fmtCur, showToast }: {
       )}
 
       {/* ── Trade History ─────────────────────────────────────── */}
-      <div className={S.card}>
-        <div className="flex items-center justify-between mb-3">
-          <span className={S.label}><History size={10} />Trade History · {deriv.recentTrades.length} trades</span>
-          <div className="flex items-center gap-1.5">
-            <button onClick={deriv.refreshPortfolio} className="text-gray-600 hover:text-gray-300 transition-colors"><RefreshCw size={11} /></button>
+      <div className={S.card + " !p-0 overflow-hidden"}>
+        {/* Header */}
+        <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.05]">
+          <div className="flex items-center gap-2">
+            <History size={13} className="text-cyan-400" />
+            <span className="text-[13px] font-bold text-white tracking-tight">Trade History</span>
+          </div>
+          <div className="flex items-center gap-2">
+            {deriv.openContracts.length > 0 && (
+              <div className="w-2 h-2 rounded-full bg-red-500 animate-pulse" title="Live contracts running" />
+            )}
             {deriv.recentTrades.length > 0 && (
               <button
-                onClick={deriv.clearRecentTrades}
-                className="text-[9px] px-2 py-0.5 rounded-lg text-red-400 border border-red-500/20 bg-red-500/8 hover:bg-red-500/15 font-semibold transition-colors"
+                onClick={() => { deriv.clearRecentTrades(); setTradeFilter("all"); }}
+                className="text-[9px] px-2 py-0.5 rounded-lg text-red-400 border border-red-500/20 bg-red-500/[0.08] hover:bg-red-500/15 font-semibold transition-colors"
               >Clear</button>
             )}
           </div>
         </div>
 
-        {/* Stats row */}
-        <div className="grid grid-cols-3 gap-2 mb-3">
-          <div className="bg-white/[0.03] rounded-xl p-2.5 border border-white/[0.05] text-center">
-            <div className="text-[8px] text-gray-500 mb-0.5 uppercase tracking-wide">Net P&L</div>
-            <div className={`font-mono text-sm font-bold ${net >= 0 ? "text-emerald-400" : "text-red-400"}`}>{fmtCur(net)}</div>
-          </div>
-          <div className="bg-white/[0.03] rounded-xl p-2.5 border border-white/[0.05] text-center">
-            <div className="text-[8px] text-gray-500 mb-0.5 uppercase tracking-wide">Win Rate</div>
-            <div className="font-mono text-sm font-bold text-white">{wr}%</div>
-          </div>
-          <div className="bg-white/[0.03] rounded-xl p-2.5 border border-white/[0.05] text-center">
-            <div className="text-[8px] text-gray-500 mb-0.5 uppercase tracking-wide">W / L</div>
-            <div className="font-mono text-sm font-bold">
-              <span className="text-emerald-400">{wins}</span>
-              <span className="text-gray-600"> / </span>
-              <span className="text-red-400">{losses}</span>
+        {/* Stats: large Net P&L left + Win Rate right */}
+        <div className="grid grid-cols-2 gap-0 border-b border-white/[0.05]">
+          <div className="px-4 py-4 border-r border-white/[0.05]">
+            <div className="text-[9px] text-gray-500 mb-1 flex items-center gap-1">
+              <TrendingUp size={9} className="text-cyan-500" />Net Profit/Loss
             </div>
+            <div className={`font-mono text-2xl font-black leading-none tracking-tight ${net >= 0 ? "text-cyan-400" : "text-red-400"}`}>
+              {net >= 0 ? "+" : ""}{fmtCur(net)}
+            </div>
+            <div className="text-[9px] text-gray-600 mt-1">{deriv.recentTrades.length} settled trade{deriv.recentTrades.length !== 1 ? "s" : ""}</div>
+          </div>
+          <div className="px-4 py-4 bg-white/[0.015]">
+            <div className="text-[9px] text-gray-500 mb-1 flex items-center gap-1">
+              <Target size={9} className="text-teal-500" />Win Rate
+            </div>
+            <div className="font-mono text-2xl font-black leading-none text-teal-400 tracking-tight">
+              {wr.toFixed(1)}%
+            </div>
+            <div className="text-[9px] text-gray-600 mt-1">{wins} wins / {losses} losses</div>
           </div>
         </div>
 
-        {deriv.recentTrades.length === 0 ? (
-          <div className="text-[11px] text-gray-600 text-center py-6 flex flex-col items-center gap-1.5">
-            <History size={16} className="text-gray-700" />
-            No trades yet this session
-          </div>
-        ) : (
-          <div className="space-y-2 max-h-[520px] overflow-y-auto pr-0.5">
-            {deriv.recentTrades.map(t => {
-              const profit = t.profit ?? 0;
-              const won = profit > 0;
-              return (
-                <div key={`${t.transaction_id}-${t.contract_id}`}
-                  className={`rounded-xl border p-3 ${won ? "border-emerald-500/15 bg-emerald-500/[0.04]" : "border-red-500/15 bg-red-500/[0.04]"}`}
-                >
-                  {/* Top row */}
-                  <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-1.5">
-                      <span className={`text-[8px] font-bold px-1.5 py-0.5 rounded-md uppercase tracking-wider ${won ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/20" : "bg-red-500/15 text-red-400 border border-red-500/20"}`}>
-                        {won ? "WON" : "LOST"}
-                      </span>
-                      <span className="text-[10px] font-semibold text-white">{t.contract_type}</span>
+        {/* Filter tabs */}
+        <div className="flex items-center gap-1 px-3 py-2.5 border-b border-white/[0.05]">
+          {(["all", "wins", "losses"] as const).map(f => (
+            <button key={f} onClick={() => setTradeFilter(f)}
+              className={`flex items-center gap-1 text-[10px] font-bold px-3 py-1.5 rounded-lg transition-all ${
+                tradeFilter === f
+                  ? f === "all"   ? "bg-cyan-500/20 text-cyan-300 border border-cyan-500/30"
+                  : f === "wins"  ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                                  : "bg-red-500/20 text-red-300 border border-red-500/30"
+                  : "text-gray-600 hover:text-gray-400 border border-transparent"
+              }`}
+            >
+              {f === "all" ? <History size={9} /> : f === "wins" ? <TrendingUp size={9} /> : <TrendingDown size={9} />}
+              {f === "all" ? `All Trades (${deriv.recentTrades.length})`
+                : f === "wins" ? `Wins (${wins})`
+                : `Losses (${losses})`}
+            </button>
+          ))}
+        </div>
+
+        {/* Trade list */}
+        <div className="p-3">
+          {filteredTrades.length === 0 ? (
+            <div className="text-[11px] text-gray-600 text-center py-8 flex flex-col items-center gap-1.5">
+              <History size={20} className="text-gray-800" />
+              {deriv.recentTrades.length === 0 ? "No trades yet this session" : `No ${tradeFilter} to show`}
+            </div>
+          ) : (
+            <div className="space-y-2 max-h-[560px] overflow-y-auto pr-0.5">
+              {filteredTrades.map(t => {
+                const profit = t.profit ?? 0;
+                const won = profit > 0;
+                const isExpanded = expandedTrade === t.contract_id;
+                return (
+                  <div key={`${t.transaction_id}-${t.contract_id}`}
+                    className={`rounded-xl border overflow-hidden transition-all cursor-pointer ${won
+                      ? "border-emerald-500/20 bg-emerald-500/[0.04] hover:bg-emerald-500/[0.07]"
+                      : "border-red-500/20 bg-red-500/[0.04] hover:bg-red-500/[0.07]"}`}
+                    onClick={() => setExpandedTrade(isExpanded ? null : t.contract_id)}
+                  >
+                    {/* Row summary */}
+                    <div className="flex items-center justify-between px-3 py-2.5">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className={`text-[8px] font-black px-2 py-0.5 rounded-md uppercase tracking-wider shrink-0 ${won
+                          ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
+                          : "bg-red-500/20 text-red-400 border border-red-500/30"}`}>
+                          {won ? "WON" : "LOST"}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-[10px] font-bold text-white truncate">{t.contract_type}</div>
+                          <div className="text-[8px] text-gray-500 font-mono truncate">{t.symbol} · {fmtTime(t.purchase_time)}</div>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0 ml-2">
+                        <div className={`font-mono font-black text-base ${won ? "text-emerald-400" : "text-red-400"}`}>
+                          {won ? "+" : ""}{fmtCur(profit)}
+                        </div>
+                        <div className="text-[8px] text-gray-600 font-mono">Stake {fmtCur(t.buy_price)}</div>
+                      </div>
                     </div>
-                    <span className={`font-mono font-bold text-sm ${won ? "text-emerald-400" : "text-red-400"}`}>
-                      {won ? "+" : ""}{fmtCur(profit)}
-                    </span>
+                    {/* Expanded detail */}
+                    {isExpanded && (
+                      <div className="px-3 pb-3 pt-1 border-t border-white/[0.06] grid grid-cols-2 gap-x-4 gap-y-1.5">
+                        {[
+                          ["Contract ID", `#${t.contract_id}`],
+                          ["Status", won ? "✓ Completed – Won" : "✗ Completed – Lost"],
+                          ["Stake", fmtCur(t.buy_price)],
+                          ["Payout", t.sell_price != null ? fmtCur(t.sell_price) : "—"],
+                          ["Net P&L", `${won ? "+" : ""}${fmtCur(profit)}`],
+                          ["Time", fmtTime(t.purchase_time)],
+                        ].map(([label, value]) => (
+                          <div key={label}>
+                            <div className="text-[8px] text-gray-600 uppercase tracking-wide mb-0.5">{label}</div>
+                            <div className={`text-[10px] font-mono font-semibold ${
+                              label === "Net P&L" ? (won ? "text-emerald-400" : "text-red-400")
+                              : label === "Status" ? (won ? "text-emerald-400" : "text-red-400")
+                              : "text-gray-300"}`}>{value}</div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                  {/* Detail row */}
-                  <div className="flex items-center justify-between text-[9px] text-gray-500">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono bg-white/[0.04] px-1.5 py-0.5 rounded-md border border-white/[0.06] text-gray-400">{t.symbol}</span>
-                      <span>Stake <span className="text-gray-400 font-mono">{fmtCur(t.buy_price)}</span></span>
-                      {t.sell_price != null && <span>→ <span className="text-gray-400 font-mono">{fmtCur(t.sell_price)}</span></span>}
-                    </div>
-                    <span className="font-mono text-gray-600">{fmtTime(t.purchase_time)}</span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
     </>
   );
@@ -870,7 +934,9 @@ export default function DerivPage() {
     return Math.max(5, Math.min(95, Math.round(50 + (0.10 - freq) * 450)));
   }, [differsTicks, differsBarrier]);
 
-  const netPnL = useMemo(() => deriv.recentTrades.reduce((s, t) => s + (t.profit ?? 0), 0), [deriv.recentTrades]);
+  const settledPnL   = useMemo(() => deriv.recentTrades.reduce((s, t) => s + (t.profit ?? 0), 0), [deriv.recentTrades]);
+  const unrealizedPnL = useMemo(() => deriv.openContracts.reduce((s, c) => s + (c.profit ?? 0), 0), [deriv.openContracts]);
+  const netPnL = settledPnL + unrealizedPnL;
   const fmtCur = (v: number) => (v >= 0 ? "+" : "") + v.toFixed(2);
 
   // ── Subscriptions
@@ -1340,7 +1406,7 @@ export default function DerivPage() {
       <div className="flex flex-1 overflow-hidden">
 
         {/* ══ LEFT panel ══════════════════════════════════════════════════════ */}
-        <aside className="w-[248px] shrink-0 flex flex-col border-r border-white/[0.05] overflow-y-auto" style={{ background: "linear-gradient(180deg, #050814 0%, #04060f 100%)" }}>
+        <aside className="w-[272px] shrink-0 flex flex-col border-r border-white/[0.05] overflow-y-auto" style={{ background: "linear-gradient(180deg, #050814 0%, #04060f 100%)" }}>
 
           {/* Account card */}
           <div className="p-3 border-b border-white/[0.05]">
@@ -1364,20 +1430,25 @@ export default function DerivPage() {
               </div>
 
               {/* Balance + P&L */}
-              <div className="px-4 py-3 grid grid-cols-2 gap-3 border-b border-white/[0.04]">
+              <div className="px-4 py-4 grid grid-cols-2 gap-4 border-b border-white/[0.04]">
                 <div>
-                  <div className="text-[9px] text-gray-600 uppercase tracking-wide mb-1">Balance</div>
-                  <div className="font-mono text-lg font-bold text-white leading-none">
+                  <div className="text-[9px] text-gray-500 uppercase tracking-wider mb-1.5 font-semibold">Balance</div>
+                  <div className="font-mono text-[22px] font-black text-white leading-none tracking-tight">
                     {deriv.balance ? deriv.balance.balance.toFixed(2) : "—"}
                   </div>
-                  <div className="text-[9px] text-gray-600 mt-0.5">{deriv.balance?.currency ?? "USD"}</div>
+                  <div className="text-[10px] text-gray-500 mt-1 font-semibold">{deriv.balance?.currency ?? "USD"}</div>
                 </div>
                 <div>
-                  <div className="text-[9px] text-gray-600 uppercase tracking-wide mb-1">Session P&L</div>
-                  <div className={`font-mono text-lg font-bold leading-none ${netPnL >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+                  <div className="text-[9px] text-gray-500 uppercase tracking-wider mb-1.5 font-semibold flex items-center gap-1">
+                    Session P&L
+                    {deriv.openContracts.length > 0 && <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" title="Includes live contracts" />}
+                  </div>
+                  <div className={`font-mono text-[22px] font-black leading-none tracking-tight transition-colors duration-300 ${netPnL >= 0 ? "text-emerald-400" : "text-red-400"}`}>
                     {netPnL >= 0 ? "+" : ""}{fmtCur(netPnL)}
                   </div>
-                  <div className="text-[9px] text-gray-600 mt-0.5">{deriv.recentTrades.length} trade{deriv.recentTrades.length !== 1 ? "s" : ""}</div>
+                  <div className="text-[10px] text-gray-500 mt-1">
+                    {deriv.recentTrades.length} settled{deriv.openContracts.length > 0 && <span className="text-amber-500/70"> · {deriv.openContracts.length} live</span>}
+                  </div>
                 </div>
               </div>
 
