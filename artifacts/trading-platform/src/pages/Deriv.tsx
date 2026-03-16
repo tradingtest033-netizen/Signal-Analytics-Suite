@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { Link, useLocation } from "wouter";
 import { useDerivWS } from "@/hooks/useDerivWS";
 import { useDigitSignal } from "@/hooks/useDigitSignal";
@@ -276,35 +276,49 @@ function StrategyCard({ strategy, isActive, toggled, onToggle, onClick }: {
 }) {
   const Icon = strategy.icon;
   return (
-    <div onClick={onClick} className={`relative rounded-2xl p-3 cursor-pointer transition-all duration-200 border overflow-hidden ${isActive ? "border-white/12 bg-white/[0.05]" : "border-white/[0.04] bg-white/[0.015] hover:bg-white/[0.035]"}`}>
-      {isActive && <div className="absolute left-0 top-0 bottom-0 w-[3px] rounded-l-2xl" style={{ background: strategy.color }} />}
-      <div className="flex items-start gap-2.5 pl-1">
-        <div className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5" style={{ background: strategy.color + "18" }}>
-          <Icon size={15} style={{ color: strategy.color }} />
-        </div>
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
-            <span className="text-[13px] font-bold text-white">{strategy.name}</span>
-            {strategy.badges.map(b => (
-              <span key={b} className={`text-[8px] px-1.5 py-px rounded-md font-bold uppercase tracking-wide ${
-                b === "Main"       ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
-                : b === "Premium"  ? "bg-violet-500/20 text-violet-300 border border-violet-500/30"
-                : b === "AI-Powered" ? "bg-amber-500/20 text-amber-300 border border-amber-500/30"
-                : b === "Video"    ? "bg-red-500/20 text-red-300 border border-red-500/30"
-                : "bg-white/8 text-gray-400 border border-white/10"
-              }`}>{b}</span>
-            ))}
-          </div>
-          <p className="text-[11px] text-gray-500 leading-snug">{strategy.subtitle}</p>
-          {"tradetype" in strategy && strategy.tradetype && <p className="text-[9px] text-gray-600 mt-0.5">{strategy.tradetype}</p>}
-          {"warning" in strategy && strategy.warning && (
-            <div className="flex items-center gap-1 mt-1"><AlertCircle size={8} className="text-amber-400" /><span className="text-[9px] text-amber-400">{strategy.warning}</span></div>
-          )}
-        </div>
-        <button onClick={e => { e.stopPropagation(); onToggle(); }} className="shrink-0 mt-0.5">
-          {toggled ? <ToggleRight size={22} style={{ color: strategy.color }} /> : <ToggleLeft size={22} className="text-gray-700" />}
-        </button>
+    <div
+      onClick={onClick}
+      className={`relative flex items-center gap-2.5 px-3 py-2.5 cursor-pointer transition-all duration-150 rounded-xl overflow-hidden ${isActive ? "bg-white/[0.07] border border-white/[0.10]" : "border border-transparent hover:bg-white/[0.04]"}`}
+    >
+      {/* Left color bar for active */}
+      {isActive && <div className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full" style={{ background: strategy.color }} />}
+
+      {/* Icon */}
+      <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0" style={{ background: strategy.color + "20" }}>
+        <Icon size={13} style={{ color: strategy.color }} />
       </div>
+
+      {/* Text */}
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-1 mb-0.5">
+          <span className="text-[12px] font-bold text-white leading-none">{strategy.name}</span>
+          {strategy.badges.slice(0, 2).map(b => (
+            <span key={b} className={`text-[7px] px-1 py-px rounded font-bold uppercase tracking-wide ${
+              b === "Main"       ? "bg-emerald-500/20 text-emerald-400"
+              : b === "Premium"  ? "bg-violet-500/20 text-violet-300"
+              : b === "Video"    ? "bg-red-500/20 text-red-300"
+              : b === "Auto"     ? "bg-blue-500/20 text-blue-300"
+              : b === "New"      ? "bg-amber-500/20 text-amber-300"
+              : "bg-white/8 text-gray-500"
+            }`}>{b}</span>
+          ))}
+        </div>
+        <p className="text-[10px] text-gray-600 leading-none truncate">{strategy.subtitle}</p>
+        {"warning" in strategy && strategy.warning && (
+          <div className="flex items-center gap-1 mt-0.5"><AlertCircle size={7} className="text-amber-400" /><span className="text-[8px] text-amber-400">{strategy.warning}</span></div>
+        )}
+      </div>
+
+      {/* Toggle */}
+      <button
+        onClick={e => { e.stopPropagation(); onToggle(); }}
+        className="shrink-0"
+      >
+        {toggled
+          ? <ToggleRight size={20} style={{ color: strategy.color }} />
+          : <ToggleLeft size={20} className="text-gray-700" />
+        }
+      </button>
     </div>
   );
 }
@@ -413,15 +427,17 @@ function LivePriceChart({ prices, higherOffset, lowerOffset }: { prices: number[
   );
 }
 
-// ─── DigitBoard (SnipeX live 0–9 tracker) ────────────────────────────────────
+// ─── DigitPredictionGrid (reference-style 0–9 click-to-select tracker) ─────────
 
-function DigitBoard({ freqs, hotDigit, coldDigit, lastDigit, sampleSize, targetDigit }: {
+function DigitBoard({ freqs, hotDigit, coldDigit, lastDigit, sampleSize, targetDigit, onSelectDigit, symbol }: {
   freqs: DigitFrequency[];
   hotDigit: number | null;
   coldDigit: number | null;
   lastDigit: number | null;
   sampleSize: number;
   targetDigit: string;
+  onSelectDigit?: (d: string) => void;
+  symbol?: string;
 }) {
   const [flashDigit, setFlashDigit] = useState<number | null>(null);
   const prevDigit = useRef<number | null>(null);
@@ -430,88 +446,76 @@ function DigitBoard({ freqs, hotDigit, coldDigit, lastDigit, sampleSize, targetD
     if (lastDigit === null || lastDigit === prevDigit.current) return;
     prevDigit.current = lastDigit;
     setFlashDigit(lastDigit);
-    const t = setTimeout(() => setFlashDigit(null), 700);
+    const t = setTimeout(() => setFlashDigit(null), 600);
     return () => clearTimeout(t);
   }, [lastDigit]);
 
-  const maxPct = Math.max(...freqs.map(f => f.pct), 1);
-  const target = parseInt(targetDigit);
+  const selected = parseInt(targetDigit);
 
   return (
-    <div className="space-y-3">
-      {/* Sample info row */}
-      <div className="flex items-center justify-between text-[9px] text-gray-500">
-        <span>{sampleSize} ticks analysed</span>
-        <div className="flex items-center gap-3">
-          {hotDigit !== null && <span className="text-amber-400 font-bold">🔥 Hot: {hotDigit} ({freqs[hotDigit]?.pct.toFixed(1)}%)</span>}
-          {coldDigit !== null && <span className="text-blue-400 font-bold">❄ Cold: {coldDigit} ({freqs[coldDigit]?.pct.toFixed(1)}%)</span>}
-        </div>
+    <div>
+      {/* Header row */}
+      <div className="flex items-center justify-between mb-3">
+        <span className="text-[10px] font-semibold text-gray-400">Last digit prediction · click any digit to select</span>
+        <span className="text-[11px] font-bold font-mono text-white bg-white/[0.06] px-2 py-0.5 rounded-lg border border-white/[0.08]">{sampleSize.toLocaleString()}</span>
       </div>
 
-      {/* 10 digit tiles */}
-      <div className="grid grid-cols-5 gap-2">
-        {freqs.map(({ digit, count, pct }) => {
-          const isLast    = digit === lastDigit;
-          const isFlash   = digit === flashDigit;
-          const isHot     = digit === hotDigit;
-          const isCold    = digit === coldDigit;
-          const isTarget  = digit === target && !isNaN(target);
-          const barHeight = Math.round((pct / maxPct) * 100);
+      {/* 5 + 5 grid */}
+      <div className="space-y-2">
+        {[
+          [0, 1, 2, 3, 4],
+          [5, 6, 7, 8, 9],
+        ].map((row, ri) => (
+          <div key={ri} className="grid grid-cols-5 gap-1.5">
+            {row.map(digit => {
+              const f         = freqs[digit] ?? { digit, count: 0, pct: 0 };
+              const isLast    = digit === lastDigit;
+              const isFlash   = digit === flashDigit;
+              const isHot     = digit === hotDigit;
+              const isSel     = digit === selected && !isNaN(selected);
 
-          let borderColor = "border-white/[0.06]";
-          let bgColor     = "bg-white/[0.02]";
-          let textColor   = "text-gray-400";
-          let glowStyle   = {};
+              let bg     = "bg-[#111427]";
+              let border = "border-white/[0.07]";
+              let numClr = "text-gray-300";
+              let glow: React.CSSProperties = {};
 
-          if (isFlash)  { borderColor = "border-violet-400/60"; bgColor = "bg-violet-500/20"; textColor = "text-white"; glowStyle = { boxShadow: "0 0 18px rgba(167,139,250,0.5)" }; }
-          else if (isHot)    { borderColor = "border-amber-400/40";  bgColor = "bg-amber-500/10";  textColor = "text-amber-300"; }
-          else if (isCold)   { borderColor = "border-blue-400/25";   bgColor = "bg-blue-500/5";    textColor = "text-blue-400/70"; }
-          if (isTarget)  { borderColor = "border-sky-400/50";    bgColor = "bg-sky-500/15";    textColor = "text-sky-300"; }
+              if (isSel)        { bg = "bg-blue-600/25";   border = "border-blue-500/60";  numClr = "text-blue-300";  glow = { boxShadow: "0 0 10px rgba(59,130,246,0.35)" }; }
+              if (isFlash)      { bg = "bg-amber-500/20";  border = "border-amber-400/70"; numClr = "text-amber-200"; glow = { boxShadow: "0 0 14px rgba(245,158,11,0.55)" }; }
+              if (isSel && isFlash) { bg = "bg-violet-600/25"; border = "border-violet-400/70"; numClr = "text-violet-200"; glow = { boxShadow: "0 0 14px rgba(167,139,250,0.55)" }; }
 
-          return (
-            <motion.div
-              key={digit}
-              animate={isFlash ? { scale: [1, 1.08, 1], opacity: [0.7, 1, 1] } : { scale: 1, opacity: 1 }}
-              transition={{ duration: 0.25 }}
-              className={`relative rounded-xl border ${borderColor} ${bgColor} p-2.5 flex flex-col items-center gap-1 overflow-hidden cursor-default`}
-              style={glowStyle}
-            >
-              {/* Bar fill */}
-              <div className="absolute bottom-0 left-0 right-0 transition-all duration-300 rounded-b-xl opacity-20"
-                style={{ height: `${barHeight}%`, background: isHot ? "#f59e0b" : isFlash ? "#a78bfa" : "#6366f1" }}
-              />
+              return (
+                <button
+                  key={digit}
+                  onClick={() => onSelectDigit?.(String(digit))}
+                  className={`relative rounded-xl border ${border} ${bg} flex flex-col items-center py-2 gap-0.5 transition-all duration-150 hover:border-white/20 hover:bg-white/[0.06] active:scale-95`}
+                  style={glow}
+                >
+                  <span className={`text-xl font-black font-mono leading-none ${numClr}`}>{digit}</span>
+                  <span className={`text-[10px] font-bold ${isHot && !isFlash ? "text-amber-400" : isFlash ? "text-amber-300" : "text-gray-500"}`}>
+                    {f.pct.toFixed(1)}%
+                  </span>
+                  {isHot && !isFlash && !isSel && (
+                    <span className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-amber-400" />
+                  )}
+                  {isFlash && (
+                    <span className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-amber-300 animate-ping" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        ))}
+      </div>
 
-              {/* Digit number */}
-              <span className={`relative text-lg font-black font-mono leading-none ${textColor}`}>{digit}</span>
-
-              {/* Count */}
-              <span className="relative text-[9px] font-bold text-gray-400">{count}</span>
-
-              {/* Percentage */}
-              <span className={`relative text-[10px] font-black ${isHot ? "text-amber-400" : isFlash ? "text-violet-300" : "text-gray-300"}`}>
-                {pct.toFixed(1)}%
-              </span>
-
-              {/* Badges */}
-              {isFlash && (
-                <span className="absolute top-1 right-1 text-[7px] font-black text-violet-300 uppercase">LAST</span>
-              )}
-              {isHot && !isFlash && (
-                <span className="absolute top-1 right-1 text-[7px] font-black text-amber-400">HOT</span>
-              )}
-              {isTarget && (
-                <span className="absolute top-1 left-1 text-[7px] font-black text-sky-400">TGT</span>
-              )}
-            </motion.div>
-          );
-        })}
+      {/* Footer */}
+      <div className="flex items-center justify-between mt-2.5 text-[9px] text-gray-600">
+        <span>Based on {sampleSize} ticks{symbol ? ` from ${symbol}` : ""}{lastDigit !== null ? ` · Last Digit: ${lastDigit}` : ""}</span>
+        {hotDigit !== null && <span className="text-amber-400 font-semibold">Hot: {hotDigit} ({freqs[hotDigit]?.pct.toFixed(1)}%)</span>}
       </div>
 
       {/* Recent digits strip */}
-      <div>
-        <p className="text-[9px] text-gray-600 mb-1.5">Last 30 digits (newest →)</p>
+      <div className="mt-2.5">
         <div className="flex gap-1 flex-wrap">
-          {freqs.slice(0,1).map(() => null) /* just for key */}
           <RecentDigitsStrip lastDigit={lastDigit} />
         </div>
       </div>
@@ -1342,25 +1346,21 @@ export default function DerivPage() {
           <div className="p-3 border-b border-white/[0.05]">
             <div className="rounded-2xl border border-white/[0.07] overflow-hidden" style={{ background: "linear-gradient(135deg,#0c0e20 0%,#080b18 100%)" }}>
               {/* Account header bar */}
-              <div className="px-4 pt-4 pb-3 border-b border-white/[0.05]">
+              <div className="px-4 pt-3 pb-3 border-b border-white/[0.05]">
                 <div className="flex items-center justify-between mb-1">
-                  <div className="flex items-center gap-2">
-                    <div className={`w-2 h-2 rounded-full ${deriv.status === "authorized" ? "bg-emerald-400" : deriv.status === "connecting" ? "bg-amber-400 animate-pulse" : "bg-gray-600"}`} />
-                    <span className="text-[10px] font-bold text-gray-300 uppercase tracking-wider">
-                      {deriv.balance?.is_virtual ? "Demo Account" : "Live Account"}
-                    </span>
-                  </div>
-                  <span className={`text-[9px] font-semibold px-2 py-0.5 rounded-full border ${
+                  <span className="text-[11px] font-bold text-gray-200 tracking-tight">Deriv API Connection</span>
+                  <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full border ${
                     deriv.status === "authorized" ? "text-emerald-400 bg-emerald-500/10 border-emerald-500/25"
                     : deriv.status === "connecting" ? "text-amber-400 bg-amber-500/10 border-amber-500/25"
                     : "text-gray-600 bg-white/[0.04] border-white/[0.08]"
                   }`}>
-                    {deriv.status === "authorized" ? "Connected" : deriv.status === "connecting" ? "Connecting…" : "Offline"}
+                    {deriv.status === "authorized" ? "● Connected" : deriv.status === "connecting" ? "● Connecting…" : "○ Offline"}
                   </span>
                 </div>
-                {deriv.balance && (
-                  <div className="text-[10px] text-gray-500 font-mono">{deriv.balance.loginid}</div>
-                )}
+                <div className="text-[10px] text-gray-600">
+                  Account Type: <span className="text-gray-400 font-semibold">{deriv.balance?.is_virtual ? "Demo Account" : "Live Account"}</span>
+                  {deriv.balance && <span className="ml-2 font-mono text-gray-600">· {deriv.balance.loginid}</span>}
+                </div>
               </div>
 
               {/* Balance + P&L */}
@@ -1457,24 +1457,49 @@ export default function DerivPage() {
           </div>
 
           {/* Strategy list */}
-          <div className="flex-1 p-3 space-y-1.5">
-            <p className={S.label + " pt-1"}><ShieldCheck size={9} />Strategies</p>
-            {STRATEGIES.flatMap((s, idx) => {
-              const card = (
-                <StrategyCard key={s.id} strategy={s} isActive={activeStrategy === s.id} toggled={strategyToggles[s.id] ?? false}
-                  onToggle={() => setStrategyToggles(p => ({ ...p, [s.id]: !p[s.id] }))}
-                  onClick={() => setStrategyModal(s.id)}
-                />
-              );
-              if (idx === 2) return [card, (
-                <div key="main-divider" className="flex items-center gap-2 py-1">
-                  <div className="flex-1 h-px bg-white/[0.05]" />
-                  <span className="text-[8px] text-gray-700 uppercase tracking-widest font-bold">More</span>
-                  <div className="flex-1 h-px bg-white/[0.05]" />
+          <div className="flex-1 p-2 pb-4">
+            {/* Active strategies (toggled ON) */}
+            <div className="flex items-center gap-1.5 px-1 py-2 mb-1">
+              <ShieldCheck size={10} className="text-violet-400" />
+              <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Trading Strategies</span>
+            </div>
+            <div className="space-y-0.5">
+              {STRATEGIES.filter(s => strategyToggles[s.id] ?? false).map((s, idx, arr) => (
+                <React.Fragment key={s.id}>
+                  <StrategyCard strategy={s} isActive={activeStrategy === s.id} toggled={true}
+                    onToggle={() => setStrategyToggles(p => ({ ...p, [s.id]: false }))}
+                    onClick={() => { setActiveStrategy(s.id); setStrategyModal(s.id); }}
+                  />
+                  {idx === 2 && arr.length > 3 && (
+                    <div className="flex items-center gap-2 py-1 px-1">
+                      <div className="flex-1 h-px bg-white/[0.05]" />
+                      <span className="text-[7px] text-gray-700 uppercase tracking-widest font-bold">More</span>
+                      <div className="flex-1 h-px bg-white/[0.05]" />
+                    </div>
+                  )}
+                </React.Fragment>
+              ))}
+            </div>
+
+            {/* Disabled strategies (toggled OFF) */}
+            {STRATEGIES.some(s => !(strategyToggles[s.id] ?? false)) && (
+              <div className="mt-4">
+                <div className="flex items-center gap-1.5 px-1 py-2 mb-0.5">
+                  <Ban size={9} className="text-gray-700" />
+                  <span className="text-[10px] font-bold text-gray-600 uppercase tracking-widest">Disabled Strategies</span>
                 </div>
-              )];
-              return [card];
-            })}
+                <div className="space-y-0.5">
+                  {STRATEGIES.filter(s => !(strategyToggles[s.id] ?? false)).map(s => (
+                    <div key={s.id} className="opacity-40 hover:opacity-70 transition-opacity">
+                      <StrategyCard strategy={s} isActive={false} toggled={false}
+                        onToggle={() => { setStrategyToggles(p => ({ ...p, [s.id]: true })); setActiveStrategy(s.id); }}
+                        onClick={() => setStrategyModal(s.id)}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </aside>
 
@@ -1678,44 +1703,61 @@ export default function DerivPage() {
 
           {/* ╔══ SNIPEX ════════════════════════════════════════════════════════╗ */}
           {activeStrategy === "snipex" && (
-            <div className="p-5 space-y-4 max-w-[640px] mx-auto">
+            <div className="p-4 space-y-3 max-w-[640px] mx-auto">
               {/* Header */}
               <div className="flex items-center justify-between pt-1">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-2xl bg-sky-500/15 flex items-center justify-center"><Zap size={18} className="text-sky-400" /></div>
-                  <div><h2 className="text-lg font-bold text-white tracking-tight">SnipeX</h2><p className="text-[10px] text-gray-500">Precision digit targeting · Live digit tracker</p></div>
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-sky-500/15 flex items-center justify-center"><Zap size={16} className="text-sky-400" /></div>
+                  <div>
+                    <h2 className="text-base font-bold text-white tracking-tight">SnipeX Settings</h2>
+                    <p className="text-[10px] text-gray-500">Precision digit targeting · Matches / Differs</p>
+                  </div>
                 </div>
-                {isAuth && <span className="flex items-center gap-1.5 text-[10px] font-bold text-emerald-400 bg-emerald-400/8 border border-emerald-400/20 px-3 py-1 rounded-full"><span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />LIVE</span>}
+                {isAuth && (
+                  <span className="flex items-center gap-1.5 text-[9px] font-bold text-emerald-400 bg-emerald-400/8 border border-emerald-400/20 px-2.5 py-1 rounded-full">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />Live
+                  </span>
+                )}
               </div>
 
-              {/* Market + live price */}
-              <div className={`${S.card} !pb-3`}>
-                <div className="flex items-center justify-between mb-2">
-                  <label className="text-[9px] text-gray-500 uppercase tracking-wider">Market</label>
-                  {deriv.ticks[tradexSymbol] && (
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-white">{deriv.ticks[tradexSymbol].quote.toFixed(5)}</span>
-                      <span className="text-[9px] font-black text-violet-300 bg-violet-500/15 border border-violet-500/25 px-1.5 py-px rounded-lg">
-                        Last digit: <span className="text-white">{tradexLastDigit}</span>
-                      </span>
-                    </div>
-                  )}
-                </div>
-                <select className={S.sel} value={tradexSymbol} onChange={e => setTradexSymbol(e.target.value)}>
-                  {DIGIT_SYMBOLS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
-                </select>
-              </div>
-
-              {/* DIGIT BOARD */}
+              {/* Settings row — Market + Type + Stake */}
               <div className={S.card}>
-                <div className="flex items-center justify-between mb-3">
-                  <p className={S.label + " !mb-0"}><CircleDot size={9} />Live Digit Tracker · {tradexSignal.sampleSize} ticks</p>
-                  <span className="text-[9px] text-gray-600 font-mono">{tradexSymbol}</span>
+                <div className="grid grid-cols-3 gap-3 mb-3">
+                  <div>
+                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1">Market</label>
+                    <select className={S.sel} value={tradexSymbol} onChange={e => setTradexSymbol(e.target.value)}>
+                      {DIGIT_SYMBOLS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1">Trade Type</label>
+                    <select className={S.sel} value={tradexType} onChange={e => setTradexType(e.target.value)}>
+                      <option value="DIGITMATCH">Matches</option>
+                      <option value="DIGITDIFF">Differs</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1">Stake ($)</label>
+                    <Input className="bg-white/[0.04] border-white/[0.08] text-white h-9 rounded-xl text-sm" value={tradexStake} onChange={e => setTradexStake(e.target.value)} type="number" min={0.35} step={0.35} />
+                  </div>
                 </div>
+                {/* Live price strip */}
+                {deriv.ticks[tradexSymbol] && (
+                  <div className="flex items-center gap-3 pt-2 border-t border-white/[0.05]">
+                    <span className="text-[9px] text-gray-600 uppercase tracking-wider">Live Price</span>
+                    <span className="font-mono text-xs font-bold text-white">{deriv.ticks[tradexSymbol].quote.toFixed(5)}</span>
+                    <span className="text-[10px] font-black text-sky-300 bg-sky-500/10 border border-sky-500/20 px-2 py-px rounded-md">
+                      Last digit: {tradexLastDigit ?? "—"}
+                    </span>
+                  </div>
+                )}
+              </div>
 
+              {/* DIGIT PREDICTION GRID */}
+              <div className={S.card}>
                 {tradexSignal.sampleSize < 5 ? (
-                  <div className="h-24 flex items-center justify-center gap-2 text-[11px] text-gray-600">
-                    <RefreshCw size={12} className="animate-spin text-sky-500/50" />Collecting live data from Deriv…
+                  <div className="h-28 flex items-center justify-center gap-2 text-[11px] text-gray-600">
+                    <RefreshCw size={12} className="animate-spin text-sky-500/50" />Collecting live data…
                   </div>
                 ) : (
                   <DigitBoard
@@ -1725,62 +1767,72 @@ export default function DerivPage() {
                     lastDigit={tradexLastDigit}
                     sampleSize={tradexSignal.sampleSize}
                     targetDigit={tradexBarrier}
+                    onSelectDigit={setTradexBarrier}
+                    symbol={tradexSymbol}
                   />
                 )}
               </div>
 
-              {/* Even/Odd split from digit data */}
+              {/* Even/Odd split */}
               {tradexSignal.sampleSize >= 5 && (
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="rounded-2xl p-3.5 border border-emerald-500/15 bg-emerald-500/[0.05]">
-                    <div className="text-[9px] font-bold text-emerald-400 uppercase tracking-wider mb-1">Even digits</div>
-                    <div className="text-xl font-bold font-mono text-white">{tradexSignal.evenPct.toFixed(1)}%</div>
-                    <div className="text-[9px] text-gray-500">{tradexSignal.evenCount} occurrences · digits 0,2,4,6,8</div>
-                    <div className="mt-2 h-1 bg-white/[0.06] rounded-full overflow-hidden"><div className="h-full bg-emerald-400 rounded-full" style={{ width: `${tradexSignal.evenPct}%` }} /></div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="rounded-xl p-3 border border-emerald-500/15 bg-emerald-500/[0.05]">
+                    <div className="text-[9px] font-bold text-emerald-400 uppercase tracking-wider mb-0.5">Even</div>
+                    <div className="text-lg font-bold font-mono text-white">{tradexSignal.evenPct.toFixed(1)}%</div>
+                    <div className="text-[9px] text-gray-600">{tradexSignal.evenCount} hits · 0,2,4,6,8</div>
+                    <div className="mt-1.5 h-1 bg-white/[0.06] rounded-full overflow-hidden"><div className="h-full bg-emerald-400 rounded-full" style={{ width: `${tradexSignal.evenPct}%` }} /></div>
                   </div>
-                  <div className="rounded-2xl p-3.5 border border-red-500/15 bg-red-500/[0.05]">
-                    <div className="text-[9px] font-bold text-red-400 uppercase tracking-wider mb-1">Odd digits</div>
-                    <div className="text-xl font-bold font-mono text-white">{tradexSignal.oddPct.toFixed(1)}%</div>
-                    <div className="text-[9px] text-gray-500">{tradexSignal.oddCount} occurrences · digits 1,3,5,7,9</div>
-                    <div className="mt-2 h-1 bg-white/[0.06] rounded-full overflow-hidden"><div className="h-full bg-red-400 rounded-full" style={{ width: `${tradexSignal.oddPct}%` }} /></div>
+                  <div className="rounded-xl p-3 border border-red-500/15 bg-red-500/[0.05]">
+                    <div className="text-[9px] font-bold text-red-400 uppercase tracking-wider mb-0.5">Odd</div>
+                    <div className="text-lg font-bold font-mono text-white">{tradexSignal.oddPct.toFixed(1)}%</div>
+                    <div className="text-[9px] text-gray-600">{tradexSignal.oddCount} hits · 1,3,5,7,9</div>
+                    <div className="mt-1.5 h-1 bg-white/[0.06] rounded-full overflow-hidden"><div className="h-full bg-red-400 rounded-full" style={{ width: `${tradexSignal.oddPct}%` }} /></div>
                   </div>
                 </div>
               )}
 
-              {/* Price Chart */}
-              <div className={S.card}>
-                <MiniPriceChart prices={deriv.priceHistory[tradexSymbol] || []} color="#38bdf8" label="Live Price · SnipeX" />
-              </div>
-
-              {/* Trade config */}
-              <div className={`${S.card} space-y-3`}>
-                <p className={S.label}><Sparkles size={9} />Place Trade</p>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Mode</label>
-                    <select className={S.sel} value={tradexType} onChange={e => setTradexType(e.target.value)}>
-                      <option value="DIGITMATCH">Matches</option>
-                      <option value="DIGITDIFF">Differs</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Target Digit</label>
-                    <select className={S.sel} value={tradexBarrier} onChange={e => setTradexBarrier(e.target.value)}>
-                      {Array.from({ length: 10 }, (_, i) => {
-                        const freq = tradexSignal.digitFreq[i];
-                        return <option key={i} value={String(i)}>{i} — {freq?.pct.toFixed(1) ?? "0.0"}%</option>;
-                      })}
-                    </select>
-                  </div>
-                </div>
-                <div>
-                  <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Stake ($)</label>
-                  <Input className="bg-white/[0.04] border-white/[0.08] text-white h-9 rounded-xl" value={tradexStake} onChange={e => setTradexStake(e.target.value)} type="number" min={0.35} step={0.35} />
-                </div>
-                <button className={`${S.btn} bg-sky-500 hover:bg-sky-400 text-white`} onClick={() => buyDigit(tradexSymbol, tradexType, tradexBarrier, tradexStake)} disabled={!isAuth || buying}>
+              {/* Action buttons — reference-style bright colors stacked */}
+              <div className="space-y-2">
+                {/* Place trade — primary cyan */}
+                <button
+                  className="w-full rounded-xl font-bold text-[13px] py-3 flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-40"
+                  style={{ background: "linear-gradient(90deg,#0ea5e9,#38bdf8)", color: "#fff" }}
+                  onClick={() => buyDigit(tradexSymbol, tradexType, tradexBarrier, tradexStake)}
+                  disabled={!isAuth || buying}
+                >
                   {buying ? <RefreshCw size={14} className="animate-spin" /> : <Play size={14} />}
                   Place {tradexType === "DIGITMATCH" ? "MATCHES" : "DIFFERS"} · Digit {tradexBarrier}
                 </button>
+
+                {/* 5× sequential Differs */}
+                <button
+                  className="w-full rounded-xl font-bold text-[12px] py-2.5 flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-40"
+                  style={{ background: "#16a34a", color: "#fff" }}
+                  onClick={async () => {
+                    for (let i = 0; i < 5; i++) {
+                      await buyDigit(tradexSymbol, "DIGITDIFF", tradexBarrier, tradexStake);
+                      await new Promise(r => setTimeout(r, 900));
+                    }
+                  }}
+                  disabled={!isAuth || buying}
+                >
+                  <Repeat2 size={13} />5x Sequential DIFFERS · Digit {tradexBarrier}
+                </button>
+
+                {/* Instant Matches on selected digit */}
+                <button
+                  className="w-full rounded-xl font-bold text-[12px] py-2.5 flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-40"
+                  style={{ background: "#dc2626", color: "#fff" }}
+                  onClick={() => buyDigit(tradexSymbol, "DIGITMATCH", tradexBarrier, tradexStake)}
+                  disabled={!isAuth || buying}
+                >
+                  <Zap size={13} />INSTANT MATCHES ON DIGIT {tradexBarrier}
+                </button>
+              </div>
+
+              {/* Price Chart */}
+              <div className={S.card}>
+                <MiniPriceChart prices={deriv.priceHistory[tradexSymbol] || []} color="#38bdf8" label="Live Price · SnipeX" />
               </div>
 
               <TradePanel deriv={deriv} fmtCur={fmtCur} showToast={showToast} />
