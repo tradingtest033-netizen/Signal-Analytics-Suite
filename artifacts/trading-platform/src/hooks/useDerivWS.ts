@@ -169,7 +169,6 @@ export function useDerivWS() {
       // Always refresh data + re-subscribe ticks on any authorization (initial or account switch)
       send({ balance: 1, subscribe: 1 });
       send({ portfolio: 1 });
-      send({ profit_table: 1, limit: 50, description: 1 });
       resubscribeAllTicks();
     }
 
@@ -264,21 +263,9 @@ export function useDerivWS() {
       }
     }
 
-    if (msgType === "profit_table") {
-      const table = msg.profit_table as Record<string, unknown>;
-      const transactions = (table.transactions as Record<string, unknown>[]) || [];
-      setRecentTrades(transactions.map(t => ({
-        transaction_id: t.transaction_id as number,
-        contract_id: t.contract_id as number,
-        contract_type: t.contract_type as string,
-        symbol: t.underlying_symbol as string,
-        buy_price: t.buy_price as number,
-        sell_price: t.sell_price as number,
-        profit: t.profit as number,
-        status: (t.profit as number) >= 0 ? "won" : "lost",
-        purchase_time: t.purchase_time as number,
-      })));
-    }
+    // profit_table is intentionally not handled — trade history is built
+    // exclusively from live proposal_open_contract settlements to keep
+    // history session-pure (no historical server data, no $0 entries).
   }, []);
 
   const openSocket = useCallback((token: string, appId: number, server: string) => {
@@ -481,16 +468,15 @@ export function useDerivWS() {
         resolve({ contract_id: contractId, buy_price: buy.buy_price as number });
         // Subscribe to contract updates
         send({ proposal_open_contract: 1, contract_id: contractId, subscribe: 1 });
-        // Delayed refreshes to clear any stuck contracts (fast-settling digit contracts
-        // may resolve before the subscription is received by the server)
+        // Delayed portfolio refreshes to clear stuck open contracts.
+        // profit_table is intentionally NOT called here — trade history is
+        // built from live proposal_open_contract settlements only (session-pure).
         setTimeout(() => {
           send({ portfolio: 1 });
-          send({ profit_table: 1, limit: 50, description: 1 });
-          send({ balance: 1 }); // force balance refresh
+          send({ balance: 1 });
         }, 3000);
         setTimeout(() => {
           send({ portfolio: 1 });
-          send({ profit_table: 1, limit: 50, description: 1 });
           send({ balance: 1 });
         }, 10000);
       });
@@ -512,7 +498,7 @@ export function useDerivWS() {
 
   const refreshPortfolio = useCallback(() => {
     send({ portfolio: 1 });
-    send({ profit_table: 1, limit: 50, description: 1 });
+    send({ balance: 1 });
   }, [send]);
 
   useEffect(() => {

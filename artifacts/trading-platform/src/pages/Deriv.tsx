@@ -10,7 +10,7 @@ import {
   AlertCircle, RefreshCw, ToggleLeft, ToggleRight, ArrowUp, ArrowDown,
   ChevronUp, ChevronDown, Play, DollarSign, History,
   LayoutDashboard, LineChart, FlaskConical, Settings2, Radio,
-  ListOrdered, Sparkles, StopCircle, X, Check, Wrench, ShieldCheck,
+  Sparkles, StopCircle, X, Check, Wrench, ShieldCheck,
   Crosshair, Gauge, Repeat2, Shield, Timer, Ban, Minus, Hash,
 } from "lucide-react";
 
@@ -725,7 +725,6 @@ export default function DerivPage() {
   const [hybridAutoCount,    setHybridAutoCount]    = useState(5);
   const [hybridAutoFired,    setHybridAutoFired]    = useState(0);
   const [hybridBuying,       setHybridBuying]       = useState<"higher" | "lower" | "both" | null>(null);
-  const [hybridAllFour,      setHybridAllFour]      = useState({ h1: "0.35", l1: "0.35", h2: "0.35", l2: "0.35" });
   const hybridFiringRef    = useRef(false);
   const hybridAutoRef      = useRef(false);
   const lastAutoTradeRef   = useRef(0);
@@ -914,7 +913,7 @@ export default function DerivPage() {
     if (now - lastAutoTradeRef.current < hybridDuration * 900) return;
     lastAutoTradeRef.current = now;
     setHybridAutoFired(f => f + 1);
-    buyHybrid(hybridPrediction === "HIGHER" ? "higher" : "lower");
+    buyHybridBoth();
   }, [hybridMoves]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Clock
@@ -960,26 +959,6 @@ export default function DerivPage() {
     } catch (e) { showToast(String(e), "error"); }
     finally { hybridFiringRef.current = false; setHybridBuying(null); }
   }, [deriv, hybridMarket, hybridDuration, hybridHigherStake, hybridLowerStake, hybridHigherOffset, hybridLowerOffset, hybridHalfBarrier]);
-
-  const buyAllFour = useCallback(async () => {
-    if (hybridFiringRef.current || deriv.status !== "authorized") return;
-    hybridFiringRef.current = true; setHybridBuying("both");
-    try {
-      const ho  = hybridHalfBarrier ? hybridHigherOffset / 2 : hybridHigherOffset;
-      const lo  = hybridHalfBarrier ? hybridLowerOffset  / 2 : hybridLowerOffset;
-      const base = { symbol: hybridMarket, duration: hybridDuration, duration_unit: "s", basis: "stake", currency: deriv.balance?.currency || "USD" };
-      const { h1, l1, h2, l2 } = hybridAllFour;
-      const [n1, n2, n3, n4]   = [parseFloat(h1)||0.35, parseFloat(l1)||0.35, parseFloat(h2)||0.35, parseFloat(l2)||0.35];
-      await Promise.all([
-        deriv.buyContract({ ...base, contract_type: "CALL", amount: n1, barrier: `+${ho.toFixed(2)}` }, n1),
-        deriv.buyContract({ ...base, contract_type: "PUT",  amount: n2, barrier: `-${lo.toFixed(2)}` }, n2),
-        deriv.buyContract({ ...base, contract_type: "CALL", amount: n3, barrier: `+${ho.toFixed(2)}` }, n3),
-        deriv.buyContract({ ...base, contract_type: "PUT",  amount: n4, barrier: `-${lo.toFixed(2)}` }, n4),
-      ]);
-      showToast(`All 4 placed! Total: $${(n1+n2+n3+n4).toFixed(2)}`);
-    } catch (e) { showToast(String(e), "error"); }
-    finally { hybridFiringRef.current = false; setHybridBuying(null); }
-  }, [deriv, hybridMarket, hybridDuration, hybridAllFour, hybridHigherOffset, hybridLowerOffset, hybridHalfBarrier]);
 
   const buyDigit = useCallback(async (symbol: string, type: string, barrier: string, stake: string) => {
     setBuying(true);
@@ -1683,7 +1662,7 @@ export default function DerivPage() {
                   </div>
                 </div>
                 <div className="flex items-center justify-between text-[9px]">
-                  <span className="text-gray-500">Fires <span className="text-violet-300 font-bold">{hybridPrediction}</span> when confidence ≥ {hybridAutoMinConf}%</span>
+                  <span className="text-gray-500">Fires <span className="text-violet-300 font-bold">HIGHER + LOWER</span> when confidence ≥ {hybridAutoMinConf}%</span>
                   <button onClick={() => setHybridAutoFired(0)} className="text-amber-400 hover:text-amber-300 font-semibold text-[9px] underline underline-offset-2">Reset ({hybridAutoFired}/{hybridAutoCount})</button>
                 </div>
                 {hybridAutoEnabled && hybridAutoFired >= hybridAutoCount && (
@@ -1691,26 +1670,6 @@ export default function DerivPage() {
                     ✓ {hybridAutoCount} trade{hybridAutoCount > 1 ? "s" : ""} completed — click Reset to run again
                   </div>
                 )}
-              </div>
-
-              {/* All 4 Trades */}
-              <div className={S.card}>
-                <div className="flex items-center gap-1.5 mb-3"><ListOrdered size={12} className="text-amber-400" /><span className="text-xs font-bold text-white">All 4 Trades</span></div>
-                <div className="grid grid-cols-2 gap-2.5 mb-3">
-                  {[{ key: "h1", label: "Higher 1 ($)" },{ key: "l1", label: "Lower 1 ($)" },{ key: "h2", label: "Higher 2 ($)" },{ key: "l2", label: "Lower 2 ($)" }].map(({ key, label }) => (
-                    <div key={key}>
-                      <label className="text-[9px] text-gray-600 block mb-1">{label}</label>
-                      <Input className="bg-white/[0.04] border-white/[0.07] text-white text-sm h-8 rounded-xl" value={hybridAllFour[key as keyof typeof hybridAllFour]} onChange={e => setHybridAllFour(p => ({ ...p, [key]: e.target.value }))} type="number" min={0.35} step={0.35} />
-                    </div>
-                  ))}
-                </div>
-                <div className="flex items-center justify-between text-[9px] text-gray-500 mb-2.5">
-                  <span>Total Stake</span>
-                  <span className="font-mono text-white font-bold">${(["h1","l1","h2","l2"].reduce((s, k) => s + (parseFloat(hybridAllFour[k as keyof typeof hybridAllFour]) || 0), 0)).toFixed(2)}</span>
-                </div>
-                <button className={`${S.btn} text-white bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400`} onClick={buyAllFour} disabled={!isAuth || hybridBuying !== null}>
-                  {hybridBuying === "both" ? <RefreshCw size={14} className="animate-spin" /> : <ListOrdered size={14} />}PLACE ALL 4 TRADES
-                </button>
               </div>
 
               <TradePanel deriv={deriv} fmtCur={fmtCur} showToast={showToast} />
