@@ -108,6 +108,17 @@
   }
 }
 
+/* ── Select dropdown option styling (cross-browser dark theme fix) ── */
+select option {
+  background-color: #0d0f1f;
+  color: #ffffff;
+}
+select option:checked,
+select option:hover {
+  background-color: #1e1b4b;
+  color: #ffffff;
+}
+
 @layer utilities {
   .text-gradient {
     @apply bg-clip-text text-transparent bg-gradient-to-r from-primary to-accent;

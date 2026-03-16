@@ -3,11 +3,13 @@ import { useLocation } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   KeyRound, Eye, EyeOff, Wifi, CheckCircle2, AlertCircle,
-  RefreshCw, ArrowRight, Info, Shield,
+  RefreshCw, ArrowRight, Info, Shield, Mail, Lock, UserCheck,
 } from "lucide-react";
 
-const LS_REAL = "deriv_real_token";
-const LS_DEMO = "deriv_demo_token";
+const LS_REAL  = "deriv_real_token";
+const LS_DEMO  = "deriv_demo_token";
+const LS_EMAIL = "c6_email";
+const LS_PASS  = "c6_pass";
 
 type Status = "idle" | "testing" | "valid" | "invalid";
 
@@ -20,9 +22,9 @@ async function validateToken(token: string): Promise<{ valid: boolean; loginid?:
       clearTimeout(timer);
       try {
         const msg = JSON.parse(e.data);
-        if (msg.error)       resolve({ valid: false, error: msg.error.message });
+        if (msg.error)         resolve({ valid: false, error: msg.error.message });
         else if (msg.authorize) resolve({ valid: true, loginid: msg.authorize.loginid, is_virtual: !!msg.authorize.is_virtual });
-        else                 resolve({ valid: false, error: "Unexpected response" });
+        else                   resolve({ valid: false, error: "Unexpected response" });
       } catch { resolve({ valid: false, error: "Parse error" }); }
       ws.close();
     };
@@ -35,18 +37,50 @@ const INIT: FieldState = { value: "", show: false, status: "idle" };
 
 export default function LoginPage() {
   const [, navigate] = useLocation();
-  const [real, setReal]         = useState<FieldState>(INIT);
-  const [demo, setDemo]         = useState<FieldState>(INIT);
+
+  const [email,           setEmail]           = useState("");
+  const [password,        setPassword]        = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPass,        setShowPass]        = useState(false);
+  const [showConfirm,     setShowConfirm]     = useState(false);
+  const [hasAccount,      setHasAccount]      = useState(false);
+  const [accountError,    setAccountError]    = useState("");
+
+  const [real,      setReal]      = useState<FieldState>(INIT);
+  const [demo,      setDemo]      = useState<FieldState>(INIT);
   const [launching, setLaunching] = useState(false);
-  const [showInfo, setShowInfo]  = useState(false);
+  const [showInfo,  setShowInfo]  = useState(false);
   const [globalError, setGlobalError] = useState("");
 
   useEffect(() => {
+    const savedEmail = localStorage.getItem(LS_EMAIL) || "";
+    const savedPass  = localStorage.getItem(LS_PASS)  || "";
     const r = localStorage.getItem(LS_REAL) || "";
     const d = localStorage.getItem(LS_DEMO) || "";
+    if (savedEmail && savedPass) {
+      setHasAccount(true);
+      setEmail(savedEmail);
+    }
     if (r) setReal(prev => ({ ...prev, value: r }));
     if (d) setDemo(prev => ({ ...prev, value: d }));
   }, []);
+
+  const handleAccountSave = () => {
+    setAccountError("");
+    if (!email.trim()) { setAccountError("Email is required."); return; }
+    if (!/^[^@]+@[^@]+\.[^@]+$/.test(email.trim())) { setAccountError("Please enter a valid email address."); return; }
+    if (!hasAccount) {
+      if (password.length < 6) { setAccountError("Password must be at least 6 characters."); return; }
+      if (password !== confirmPassword) { setAccountError("Passwords do not match."); return; }
+    } else {
+      const savedPass = localStorage.getItem(LS_PASS) || "";
+      if (password !== savedPass) { setAccountError("Incorrect password."); return; }
+    }
+    localStorage.setItem(LS_EMAIL, email.trim());
+    if (!hasAccount) localStorage.setItem(LS_PASS, password);
+    setHasAccount(true);
+    setAccountError("");
+  };
 
   const testField = async (which: "real" | "demo") => {
     const token = (which === "real" ? real.value : demo.value).trim();
@@ -62,9 +96,7 @@ export default function LoginPage() {
     const r = real.value.trim();
     const d = demo.value.trim();
     if (!r && !d) { setGlobalError("Please enter at least one API token to continue."); return; }
-
     setLaunching(true);
-
     if (r) {
       if (real.status !== "valid") {
         const res = await validateToken(r);
@@ -75,7 +107,6 @@ export default function LoginPage() {
     } else {
       localStorage.removeItem(LS_REAL);
     }
-
     if (d) {
       if (demo.status !== "valid") {
         const res = await validateToken(d);
@@ -86,7 +117,6 @@ export default function LoginPage() {
     } else {
       localStorage.removeItem(LS_DEMO);
     }
-
     navigate("/");
   };
 
@@ -102,9 +132,8 @@ export default function LoginPage() {
   const canLaunch = (real.value.trim() || demo.value.trim()) !== "" && !launching;
 
   return (
-    <div className="min-h-screen w-full flex items-center justify-center bg-[#04060f] relative overflow-hidden">
+    <div className="min-h-screen w-full flex items-center justify-center bg-[#04060f] relative overflow-hidden py-8">
 
-      {/* Ambient glows */}
       <div className="absolute top-[-10%] left-[20%] w-[600px] h-[600px] bg-violet-600/10 rounded-full blur-[120px] pointer-events-none" />
       <div className="absolute bottom-[-10%] right-[10%] w-[500px] h-[500px] bg-amber-500/8 rounded-full blur-[140px] pointer-events-none" />
       <div className="absolute inset-0 opacity-[0.025] pointer-events-none"
@@ -125,17 +154,127 @@ export default function LoginPage() {
               </svg>
             </div>
             <div className="text-left">
-              <h1 className="font-bold text-2xl text-white leading-tight">
-                Code<span className="text-violet-400">6ixai</span>
-              </h1>
+              <h1 className="font-bold text-2xl text-white leading-tight">Code<span className="text-violet-400">6ixai</span></h1>
               <p className="text-[10px] text-gray-500 uppercase tracking-[0.18em] font-mono">Pro Suite · 3.0</p>
             </div>
           </div>
-          <p className="text-gray-400 text-sm">Connect your Deriv account to begin trading</p>
+          <p className="text-gray-400 text-sm">Create your platform account and connect your Deriv tokens</p>
         </div>
 
-        {/* Card */}
+        {/* ── Platform Account Card ── */}
+        <div className="bg-white/[0.03] border border-white/[0.08] rounded-3xl p-6 backdrop-blur-xl shadow-2xl shadow-black/40 mb-4">
+          <div className="flex items-center gap-2 mb-4">
+            <div className="w-7 h-7 rounded-xl bg-violet-500/15 flex items-center justify-center">
+              <UserCheck size={14} className="text-violet-400" />
+            </div>
+            <span className="text-sm font-bold text-white">Platform Account</span>
+            {hasAccount && localStorage.getItem(LS_EMAIL) === email && (
+              <span className="ml-auto text-[10px] text-emerald-400 flex items-center gap-1 font-semibold">
+                <CheckCircle2 size={11} />Signed in
+              </span>
+            )}
+          </div>
+
+          <div className="space-y-3">
+            {/* Email */}
+            <div>
+              <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Email Address</label>
+              <div className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5">
+                <Mail size={14} className="text-gray-500 shrink-0" />
+                <input
+                  type="email"
+                  value={email}
+                  onChange={e => { setEmail(e.target.value); setAccountError(""); }}
+                  placeholder="you@example.com"
+                  className="flex-1 bg-transparent text-sm text-white placeholder:text-gray-600 outline-none"
+                  autoComplete="email"
+                />
+              </div>
+            </div>
+
+            {/* Password */}
+            <div>
+              <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">
+                {hasAccount ? "Password" : "Create Password"}
+              </label>
+              <div className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5">
+                <Lock size={14} className="text-gray-500 shrink-0" />
+                <input
+                  type={showPass ? "text" : "password"}
+                  value={password}
+                  onChange={e => { setPassword(e.target.value); setAccountError(""); }}
+                  placeholder={hasAccount ? "Enter your password" : "Min. 6 characters"}
+                  className="flex-1 bg-transparent text-sm text-white placeholder:text-gray-600 outline-none"
+                  autoComplete={hasAccount ? "current-password" : "new-password"}
+                />
+                <button onClick={() => setShowPass(v => !v)} className="text-gray-500 hover:text-gray-300 shrink-0">
+                  {showPass ? <EyeOff size={13} /> : <Eye size={13} />}
+                </button>
+              </div>
+            </div>
+
+            {/* Confirm Password (only when creating) */}
+            {!hasAccount && (
+              <div>
+                <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Confirm Password</label>
+                <div className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5">
+                  <Lock size={14} className="text-gray-500 shrink-0" />
+                  <input
+                    type={showConfirm ? "text" : "password"}
+                    value={confirmPassword}
+                    onChange={e => { setConfirmPassword(e.target.value); setAccountError(""); }}
+                    placeholder="Re-enter password"
+                    className="flex-1 bg-transparent text-sm text-white placeholder:text-gray-600 outline-none"
+                    autoComplete="new-password"
+                  />
+                  <button onClick={() => setShowConfirm(v => !v)} className="text-gray-500 hover:text-gray-300 shrink-0">
+                    {showConfirm ? <EyeOff size={13} /> : <Eye size={13} />}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <AnimatePresence>
+              {accountError && (
+                <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
+                  className="flex items-center gap-2 text-[11px] text-red-300 bg-red-500/10 border border-red-500/20 rounded-xl px-3 py-2">
+                  <AlertCircle size={11} className="shrink-0" />{accountError}
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            <button
+              onClick={handleAccountSave}
+              className="w-full flex items-center justify-center gap-2 text-sm font-semibold py-2.5 rounded-xl bg-violet-500/15 border border-violet-500/25 text-violet-300 hover:bg-violet-500/25 transition-colors"
+            >
+              <UserCheck size={14} />{hasAccount ? "Verify & Continue" : "Create Account"}
+            </button>
+
+            {hasAccount && (
+              <button
+                onClick={() => {
+                  localStorage.removeItem(LS_EMAIL);
+                  localStorage.removeItem(LS_PASS);
+                  setHasAccount(false);
+                  setEmail("");
+                  setPassword("");
+                }}
+                className="w-full text-[10px] text-gray-600 hover:text-gray-400 transition-colors text-center"
+              >
+                Sign out / switch account
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* ── Deriv API Tokens Card ── */}
         <div className="bg-white/[0.03] border border-white/[0.08] rounded-3xl p-7 backdrop-blur-xl shadow-2xl shadow-black/40 space-y-5">
+          <div className="flex items-center gap-2 mb-1">
+            <div className="w-7 h-7 rounded-xl bg-amber-500/15 flex items-center justify-center">
+              <KeyRound size={14} className="text-amber-400" />
+            </div>
+            <span className="text-sm font-bold text-white">Deriv API Tokens</span>
+          </div>
 
           {/* Real token */}
           <div className="space-y-1.5">
@@ -143,17 +282,17 @@ export default function LoginPage() {
               <label className="text-xs font-semibold text-gray-300 uppercase tracking-wider">Real Account Token</label>
               {real.status === "valid" && (
                 <span className="text-[10px] text-emerald-400 font-medium flex items-center gap-1">
-                  <CheckCircle2 className="w-3 h-3" />{real.loginid} · Live
+                  <CheckCircle2 size={11} />{real.loginid} · Live
                 </span>
               )}
               {real.status === "invalid" && (
                 <span className="text-[10px] text-red-400 flex items-center gap-1">
-                  <AlertCircle className="w-3 h-3" />{real.error}
+                  <AlertCircle size={11} />{real.error}
                 </span>
               )}
             </div>
             <div className={`flex gap-2 rounded-2xl border ${statusBorder[real.status]} ${statusGlow[real.status]} bg-white/[0.04] transition-all duration-200 px-3.5 py-2.5`}>
-              <KeyRound className="w-4 h-4 text-gray-500 shrink-0 self-center" />
+              <KeyRound size={15} className="text-gray-500 shrink-0 self-center" />
               <input
                 type={real.show ? "text" : "password"}
                 value={real.value}
@@ -165,11 +304,11 @@ export default function LoginPage() {
                 spellCheck={false}
               />
               <button onClick={() => setReal(prev => ({ ...prev, show: !prev.show }))} className="text-gray-500 hover:text-gray-300 transition-colors shrink-0">
-                {real.show ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                {real.show ? <EyeOff size={13} /> : <Eye size={13} />}
               </button>
               {real.value.trim() && (
                 <button onClick={() => testField("real")} disabled={real.status === "testing"} className="text-gray-500 hover:text-amber-400 transition-colors shrink-0">
-                  {real.status === "testing" ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Wifi className="w-3.5 h-3.5" />}
+                  {real.status === "testing" ? <RefreshCw size={13} className="animate-spin" /> : <Wifi size={13} />}
                 </button>
               )}
             </div>
@@ -183,17 +322,17 @@ export default function LoginPage() {
               </label>
               {demo.status === "valid" && (
                 <span className="text-[10px] text-emerald-400 font-medium flex items-center gap-1">
-                  <CheckCircle2 className="w-3 h-3" />{demo.loginid} · Demo
+                  <CheckCircle2 size={11} />{demo.loginid} · Demo
                 </span>
               )}
               {demo.status === "invalid" && (
                 <span className="text-[10px] text-red-400 flex items-center gap-1">
-                  <AlertCircle className="w-3 h-3" />{demo.error}
+                  <AlertCircle size={11} />{demo.error}
                 </span>
               )}
             </div>
             <div className={`flex gap-2 rounded-2xl border ${statusBorder[demo.status]} ${statusGlow[demo.status]} bg-white/[0.04] transition-all duration-200 px-3.5 py-2.5`}>
-              <KeyRound className="w-4 h-4 text-gray-500 shrink-0 self-center" />
+              <KeyRound size={15} className="text-gray-500 shrink-0 self-center" />
               <input
                 type={demo.show ? "text" : "password"}
                 value={demo.value}
@@ -205,29 +344,27 @@ export default function LoginPage() {
                 spellCheck={false}
               />
               <button onClick={() => setDemo(prev => ({ ...prev, show: !prev.show }))} className="text-gray-500 hover:text-gray-300 transition-colors shrink-0">
-                {demo.show ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                {demo.show ? <EyeOff size={13} /> : <Eye size={13} />}
               </button>
               {demo.value.trim() && (
                 <button onClick={() => testField("demo")} disabled={demo.status === "testing"} className="text-gray-500 hover:text-amber-400 transition-colors shrink-0">
-                  {demo.status === "testing" ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Wifi className="w-3.5 h-3.5" />}
+                  {demo.status === "testing" ? <RefreshCw size={13} className="animate-spin" /> : <Wifi size={13} />}
                 </button>
               )}
             </div>
           </div>
 
-          {/* Error */}
           <AnimatePresence>
             {globalError && (
               <motion.div
                 initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
                 className="flex items-start gap-2 text-xs text-red-300 bg-red-500/10 border border-red-500/20 rounded-xl p-3"
               >
-                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />{globalError}
+                <AlertCircle size={13} className="shrink-0 mt-0.5" />{globalError}
               </motion.div>
             )}
           </AnimatePresence>
 
-          {/* Launch button */}
           <button
             onClick={handleLaunch}
             disabled={!canLaunch}
@@ -238,18 +375,17 @@ export default function LoginPage() {
             }`}
           >
             {launching ? (
-              <><RefreshCw className="w-4 h-4 animate-spin" />Verifying & connecting…</>
+              <><RefreshCw size={14} className="animate-spin" />Verifying & connecting…</>
             ) : (
-              <><ArrowRight className="w-4 h-4" />Connect & Launch Platform</>
+              <><ArrowRight size={14} />Connect & Launch Platform</>
             )}
           </button>
 
-          {/* Info toggle */}
           <button
             onClick={() => setShowInfo(v => !v)}
             className="w-full flex items-center justify-center gap-1.5 text-[11px] text-gray-500 hover:text-gray-300 transition-colors pt-1"
           >
-            <Info className="w-3 h-3" />How to get your API token
+            <Info size={11} />How to get your API token
           </button>
 
           <AnimatePresence>
@@ -259,7 +395,7 @@ export default function LoginPage() {
                 className="overflow-hidden"
               >
                 <div className="bg-violet-500/[0.07] border border-violet-500/15 rounded-2xl p-4 text-xs text-gray-400 space-y-2">
-                  <p className="text-violet-300 font-semibold flex items-center gap-1.5"><Shield className="w-3.5 h-3.5" />Getting your Deriv API Token</p>
+                  <p className="text-violet-300 font-semibold flex items-center gap-1.5"><Shield size={13} />Getting your Deriv API Token</p>
                   <ol className="space-y-1.5 list-decimal list-inside">
                     <li>Log in to <span className="text-white font-medium">app.deriv.com</span></li>
                     <li>Go to <span className="text-white font-medium">Account Settings → API Token</span></li>
@@ -273,7 +409,6 @@ export default function LoginPage() {
           </AnimatePresence>
         </div>
 
-        {/* Footer note */}
         <p className="text-center text-[10px] text-gray-700 mt-5 font-mono">
           CODE6IXAI PRO SUITE 3.0 · SECURE LOCAL AUTH
         </p>

@@ -77,6 +77,121 @@ const STRATEGIES = [
   { id: "differs", name: "DiffersX",  subtitle: "Digit Differs · confidence auto",  badges: ["New", "Auto"],           color: "#e879f9", icon: Minus },
 ];
 
+// ─── Strategy Info (how it works + risk disclaimer) ──────────────────────────
+
+const STRATEGY_INFO: Record<string, { color: string; description: string; steps: string[]; risk: string }> = {
+  bouncex: {
+    color: "#a78bfa",
+    description: "Fusion monitors real-time tick momentum to predict whether the next price move will be HIGHER or LOWER than the barrier level, then executes the corresponding contract.",
+    steps: [
+      "Collects the last 50 price ticks from Deriv's live feed",
+      "Calculates the ratio of up-moves (H) vs down-moves (L) into a confidence score",
+      "Predicts direction — the stronger the trend, the higher the confidence",
+      "Executes a CALL (Higher) or PUT (Lower) contract based on the AI signal",
+    ],
+    risk: "Past tick direction does not guarantee future results. Barrier contracts can expire worthless if price fails to cross your barrier. Auto Trade can fire rapidly — always set a session risk limit before enabling it.",
+  },
+  snipex: {
+    color: "#38bdf8",
+    description: "SnipeX targets specific last-digit outcomes using frequency analysis across the last 65 ticks to find statistical edges for MATCH and DIFFER contracts.",
+    steps: [
+      "Monitors the last digit (0–9) of every incoming price tick",
+      "Calculates frequency distribution across a rolling 65-tick window",
+      "Highlights rare digits (< expected 10%) as candidates for MATCH contracts",
+      "Highlights overrepresented digits as candidates for DIFFER contracts",
+    ],
+    risk: "Digit contracts are highly speculative. Each digit theoretically has a 10% base probability. Short-term frequency deviations do not imply persistent future patterns. Never risk more than you can afford to lose.",
+  },
+  edgex: {
+    color: "#fbbf24",
+    description: "EdgeX trades Over/Under thresholds — you predict whether the last digit of the closing price will be over or under a specific barrier value.",
+    steps: [
+      "Choose a barrier digit (0–9) and contract type: OVER or UNDER",
+      "OVER wins when last digit > barrier; UNDER wins when last digit < barrier",
+      "Use frequency analysis to identify biased digit distribution windows",
+      "Higher barriers on OVER = lower win probability but higher payout",
+    ],
+    risk: "Over/Under contracts have a built-in house edge reflected in payouts. Barrier selection significantly affects win probability — OVER 4 has ~55% win chance while OVER 7 has only ~25%. Adjust stakes accordingly.",
+  },
+  digitx: {
+    color: "#34d399",
+    description: "DigitX predicts Even/Odd patterns in the last digit of tick prices, using statistical distribution analysis to find short-term biases.",
+    steps: [
+      "Tracks whether each tick's last digit is Even (0,2,4,6,8) or Odd (1,3,5,7,9)",
+      "Monitors streak patterns and distribution to detect short-term biases",
+      "Executes DIGITEVEN or DIGITODD contracts based on the signal",
+      "Near 50/50 probability with a small broker edge built into payouts",
+    ],
+    risk: "Even/Odd outcomes are statistically near-random. Extended winning or losing streaks are both normal and expected. This strategy relies on short-term distribution anomalies that may not persist.",
+  },
+  accux: {
+    color: "#c084fc",
+    description: "AccuX trades Accumulator contracts that grow your stake by a fixed growth rate each tick the price stays within a tight barrier band.",
+    steps: [
+      "Opens an Accumulator at your chosen growth rate (1%–5% per tick)",
+      "The contract stays open as long as price stays inside the tick barrier",
+      "Your profit compounds with each passing tick",
+      "Higher growth rates mean tighter barriers and a higher per-tick knock-out risk",
+    ],
+    risk: "Accumulator contracts can terminate instantly if price touches the barrier even once. Higher growth rates significantly increase knock-out probability. Suitable only for short observation windows with money you can afford to lose entirely.",
+  },
+  risex: {
+    color: "#f472b6",
+    description: "RiseX automates Rise/Fall trading using Fusion's AI direction signal, firing multiple sequential trades in a single session batch.",
+    steps: [
+      "Uses BounceX tick momentum analysis to determine market direction",
+      "Places CALL (Rise) contracts when momentum is strongly bullish",
+      "Places PUT (Fall) contracts when momentum is strongly bearish",
+      "Runs up to 4 trades in sequence — max session limit applies",
+    ],
+    risk: "Automated trading amplifies losses as well as profits. Rise/Fall contracts depend on price at expiry vs entry price. Markets can reverse rapidly between trades. Always use session risk limits.",
+  },
+  nexus: {
+    color: "#06b6d4",
+    description: "NexusBot trades Touch/No Touch contracts — predicting whether price will (or won't) touch a specific barrier level at any point before expiry.",
+    steps: [
+      "TOUCH: wins if price touches your barrier at any tick before expiry",
+      "NO TOUCH: wins only if price never touches the barrier during the contract",
+      "Barrier offset determines how far the target is from the current spot price",
+      "Larger offset = lower touch probability = higher potential payout",
+    ],
+    risk: "Touch contracts are path-dependent — a single price spike decides the outcome. NO TOUCH is extremely sensitive to market volatility. High-volatility markets make NO TOUCH contracts very high risk.",
+  },
+  shield: {
+    color: "#10b981",
+    description: "ShieldX hedges by placing a CALL and a PUT simultaneously with symmetric barriers, aiming to have at least one side profit regardless of direction.",
+    steps: [
+      "Places both a CALL (Higher) and PUT (Lower) contract at the same time",
+      "Uses a small symmetric barrier offset on both sides",
+      "If price moves enough in either direction, one side wins to offset the other",
+      "Recovery Mode doubles stake after a loss to recover on the next round",
+    ],
+    risk: "Hedging does not guarantee profit. Both sides can lose simultaneously if price stays within a very narrow range at expiry. Recovery Mode (martingale) can rapidly multiply losses under adverse conditions — use with extreme caution.",
+  },
+  scalp: {
+    color: "#f97316",
+    description: "ScalpX fires rapid digit trades in a configurable batch — designed for high-frequency multi-contract execution across a single session.",
+    steps: [
+      "Set contract type (Match/Differ/Over/Under/Even/Odd), barrier, stake, count, and interval",
+      "Fires N contracts in sequence with a configurable pause between each",
+      "Results (wins/losses/P&L) are tracked in real time",
+      "Stop button halts the batch at any point mid-session",
+    ],
+    risk: "High-frequency batch trading amplifies both gains and losses very rapidly. Running many contracts in a short window can deplete your balance quickly. Always set a hard stop-loss limit before starting any batch session.",
+  },
+  differs: {
+    color: "#e879f9",
+    description: "DiffersX specializes in DIGITDIFF contracts — you win when the last digit of the closing tick price DIFFERS from your chosen barrier digit.",
+    steps: [
+      "Tracks digit frequency for all 10 digits (0–9) across the last 50 ticks",
+      "Confidence is highest when your chosen digit is appearing less than the 10% baseline",
+      "Auto mode waits for confidence to clear your set threshold before each trade",
+      "Each contract settles in exactly 1 tick — near-instant results",
+    ],
+    risk: "DIGITDIFF contracts have a ~90% theoretical win rate but proportionally lower payouts to reflect this edge. Statistical edges from short-term frequency data are small and do not persist in long sessions. Variance can still cause extended losing runs. Never bet more than you can afford to lose on any single session.",
+  },
+};
+
 const NAV_LINKS = [
   { href: "/",            label: "Dashboard",  icon: LayoutDashboard },
   { href: "/markets",     label: "Markets",    icon: LineChart },
@@ -509,6 +624,7 @@ export default function DerivPage() {
 
   // ── Strategy
   const [activeStrategy, setActiveStrategy] = useState("bouncex");
+  const [strategyModal,  setStrategyModal]  = useState<string | null>(null);
   const [strategyToggles, setStrategyToggles] = useState<Record<string, boolean>>({
     bouncex: true, snipex: false, edgex: false, digitx: false, accux: false, risex: false,
     nexus: false, shield: false, scalp: false, differs: false,
@@ -588,6 +704,7 @@ export default function DerivPage() {
   const [differsSymbol,      setDiffersSymbol]      = useState("R_10");
   const [differsBarrier,     setDiffersBarrier]     = useState("5");
   const [differsStake,       setDiffersStake]       = useState("1");
+  const [differsLastDigit,   setDiffersLastDigit]   = useState<number | null>(null);
   const [differsAutoCount,   setDiffersAutoCount]   = useState(5);
   const [differsAutoMinConf, setDiffersAutoMinConf] = useState(65);
   const [differsAutoRunning, setDiffersAutoRunning] = useState(false);
@@ -687,6 +804,15 @@ export default function DerivPage() {
     if (deriv.status !== "authorized") return;
     [nexusMarket, shieldMarket, scalpSymbol, differsSymbol].forEach(s => deriv.subscribeTicks(s));
   }, [deriv.status, nexusMarket, shieldMarket, scalpSymbol, differsSymbol]);
+
+  // DiffersX — track last digit for glow animation
+  useEffect(() => {
+    if (differsTicks.length === 0) return;
+    const d = differsTicks[differsTicks.length - 1];
+    setDiffersLastDigit(d);
+    const t = setTimeout(() => setDiffersLastDigit(null), 1400);
+    return () => clearTimeout(t);
+  }, [differsTicks.length]);
 
   // Risk limit auto-stop
   useEffect(() => {
@@ -1021,6 +1147,96 @@ export default function DerivPage() {
         )}
       </AnimatePresence>
 
+      {/* ── Strategy Info Modal ──────────────────────────────────────────────── */}
+      <AnimatePresence>
+        {strategyModal && (() => {
+          const strat = STRATEGIES.find(s => s.id === strategyModal);
+          const info  = STRATEGY_INFO[strategyModal];
+          if (!strat || !info) return null;
+          const Icon = strat.icon;
+          return (
+            <motion.div
+              key="strat-modal-backdrop"
+              initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+              className="fixed inset-0 z-60 flex items-center justify-center bg-black/70 backdrop-blur-sm px-4"
+              onClick={() => setStrategyModal(null)}
+            >
+              <motion.div
+                key="strat-modal-box"
+                initial={{ opacity: 0, scale: 0.93, y: 16 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.93, y: 16 }}
+                transition={{ type: "spring", stiffness: 320, damping: 28 }}
+                onClick={e => e.stopPropagation()}
+                className="w-full max-w-md bg-[#080b1a] border border-white/[0.1] rounded-3xl shadow-2xl shadow-black/60 overflow-hidden"
+              >
+                {/* Modal header */}
+                <div className="px-6 pt-6 pb-4 border-b border-white/[0.06]" style={{ background: info.color + "10" }}>
+                  <div className="flex items-center gap-3 mb-2">
+                    <div className="w-10 h-10 rounded-2xl flex items-center justify-center" style={{ background: info.color + "22" }}>
+                      <Icon size={18} style={{ color: info.color }} />
+                    </div>
+                    <div>
+                      <h3 className="text-base font-bold text-white">{strat.name}</h3>
+                      <p className="text-[10px] text-gray-500">{strat.subtitle}</p>
+                    </div>
+                    <button onClick={() => setStrategyModal(null)} className="ml-auto text-gray-600 hover:text-gray-300 transition-colors">
+                      <X size={16} />
+                    </button>
+                  </div>
+                  <p className="text-[12px] text-gray-300 leading-relaxed">{info.description}</p>
+                </div>
+
+                {/* How it works */}
+                <div className="px-6 py-4 space-y-2">
+                  <p className="text-[10px] font-bold uppercase tracking-widest" style={{ color: info.color }}>How It Works</p>
+                  <ol className="space-y-2">
+                    {info.steps.map((step, i) => (
+                      <li key={i} className="flex items-start gap-2.5 text-[12px] text-gray-300">
+                        <span className="w-5 h-5 rounded-full shrink-0 flex items-center justify-center text-[9px] font-bold mt-0.5" style={{ background: info.color + "25", color: info.color }}>
+                          {i + 1}
+                        </span>
+                        {step}
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+
+                {/* Risk disclaimer */}
+                <div className="mx-6 mb-4 rounded-2xl bg-amber-500/[0.07] border border-amber-500/20 p-3.5 flex items-start gap-2.5">
+                  <AlertCircle size={13} className="text-amber-400 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-[10px] font-bold text-amber-400 uppercase tracking-wider mb-1">Risk Disclaimer</p>
+                    <p className="text-[11px] text-amber-200/70 leading-relaxed">{info.risk}</p>
+                  </div>
+                </div>
+
+                {/* Actions */}
+                <div className="px-6 pb-6 flex gap-2.5">
+                  <button
+                    onClick={() => setStrategyModal(null)}
+                    className="flex-1 py-2.5 rounded-xl text-sm font-semibold text-gray-400 bg-white/[0.04] border border-white/[0.07] hover:bg-white/[0.07] transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={() => {
+                      setActiveStrategy(strategyModal);
+                      setStrategyToggles(p => ({ ...p, [strategyModal]: true }));
+                      setStrategyModal(null);
+                    }}
+                    className="flex-1 py-2.5 rounded-xl text-sm font-bold text-white transition-all hover:opacity-90 active:scale-[0.98]"
+                    style={{ background: `linear-gradient(135deg, ${info.color}cc, ${info.color})` }}
+                  >
+                    Open {strat.name}
+                  </button>
+                </div>
+              </motion.div>
+            </motion.div>
+          );
+        })()}
+      </AnimatePresence>
+
       {/* ── Top Nav ─────────────────────────────────────────────────────────── */}
       <header className="h-12 shrink-0 flex items-center justify-between px-4 border-b border-white/[0.06] bg-[#060918]/80 backdrop-blur-md z-20">
         <div className="flex items-center gap-4">
@@ -1146,7 +1362,7 @@ export default function DerivPage() {
             {STRATEGIES.map(s => (
               <StrategyCard key={s.id} strategy={s} isActive={activeStrategy === s.id} toggled={strategyToggles[s.id] ?? false}
                 onToggle={() => setStrategyToggles(p => ({ ...p, [s.id]: !p[s.id] }))}
-                onClick={() => { setActiveStrategy(s.id); setStrategyToggles(p => ({ ...p, [s.id]: true })); }}
+                onClick={() => setStrategyModal(s.id)}
               />
             ))}
           </div>
@@ -2087,17 +2303,49 @@ export default function DerivPage() {
                   <p className={S.label}><Hash size={9} />Digit Frequency · last {Math.min(50, differsTicks.length)} ticks</p>
                   <div className="grid grid-cols-5 gap-1.5">
                     {[0,1,2,3,4,5,6,7,8,9].map(d => {
-                      const last = differsTicks.slice(-50);
-                      const cnt  = last.filter((x: number) => x === d).length;
-                      const pct  = last.length > 0 ? Math.round(cnt / last.length * 100) : 0;
+                      const last     = differsTicks.slice(-50);
+                      const cnt      = last.filter((x: number) => x === d).length;
+                      const pct      = last.length > 0 ? Math.round(cnt / last.length * 100) : 0;
                       const isTarget = String(d) === differsBarrier;
+                      const isLast   = differsLastDigit === d;
                       return (
-                        <div key={d} className={`rounded-xl p-2 border text-center ${isTarget ? "border-fuchsia-500/40 bg-fuchsia-500/15" : "border-white/[0.06] bg-white/[0.02]"}`}>
-                          <div className={`text-base font-bold font-mono ${isTarget ? "text-fuchsia-300" : "text-gray-300"}`}>{d}</div>
-                          <div className={`text-[9px] font-semibold ${isTarget ? "text-fuchsia-400" : "text-gray-500"}`}>{pct}%</div>
+                        <div
+                          key={d}
+                          className={`rounded-xl p-2 border text-center transition-all duration-300 ${
+                            isLast   ? "border-white/30 scale-105"
+                            : isTarget ? "border-fuchsia-500/40 bg-fuchsia-500/15"
+                            : "border-white/[0.06] bg-white/[0.02]"
+                          }`}
+                          style={isLast ? {
+                            boxShadow: isTarget
+                              ? "0 0 18px #e879f9aa, 0 0 36px #e879f960"
+                              : "0 0 14px #a78bfaaa, 0 0 28px #a78bfa60",
+                            background: isTarget ? "#e879f918" : "#a78bfa14",
+                          } : undefined}
+                        >
+                          <div className={`text-base font-bold font-mono transition-colors duration-200 ${
+                            isLast   ? (isTarget ? "text-fuchsia-200" : "text-violet-200")
+                            : isTarget ? "text-fuchsia-300"
+                            : "text-gray-300"
+                          }`}>{d}</div>
+                          <div className={`text-[9px] font-semibold mt-0.5 transition-colors duration-200 ${
+                            isLast   ? (isTarget ? "text-fuchsia-300" : "text-violet-300")
+                            : isTarget ? "text-fuchsia-400"
+                            : "text-gray-500"
+                          }`}>{pct}%</div>
                           <div className="mt-1 h-1 bg-white/[0.06] rounded-full overflow-hidden">
-                            <div className="h-full rounded-full transition-all duration-500" style={{ width: `${pct * 4}%`, background: isTarget ? "#e879f9" : "#6b7280" }} />
+                            <div className="h-full rounded-full transition-all duration-500"
+                              style={{
+                                width: `${Math.min(pct * 4, 100)}%`,
+                                background: isLast ? (isTarget ? "#e879f9" : "#a78bfa") : isTarget ? "#e879f9" : "#6b7280"
+                              }}
+                            />
                           </div>
+                          {isLast && (
+                            <div className="mt-1 flex justify-center">
+                              <span className="w-1.5 h-1.5 rounded-full animate-ping" style={{ background: isTarget ? "#e879f9" : "#a78bfa" }} />
+                            </div>
+                          )}
                         </div>
                       );
                     })}
