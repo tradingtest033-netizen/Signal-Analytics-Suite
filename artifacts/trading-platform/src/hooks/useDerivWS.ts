@@ -285,13 +285,29 @@ export function useDerivWS() {
           ws.current.send(JSON.stringify({ ping: 1 }));
         }
       }, PING_INTERVAL);
-      // Authorize — handleMessage will handle subscriptions after this
+
+      const cfg = sessionConfig.current;
+      const fallbackToken = cfg && cfg.token !== cfg.demo_token ? cfg.demo_token : null;
+
+      // Authorize — handleMessage will handle subscriptions after success
       send({ authorize: token }, (msg) => {
         if (msg.error) {
-          clearPing();
           const errMsg = (msg.error as Record<string, unknown>).message as string;
-          const hint = errMsg?.includes("validation") || errMsg?.includes("authorize")
-            ? `${errMsg}. Please check your token in Settings — it needs Read + Trade permissions.`
+          const isInvalidToken = errMsg?.toLowerCase().includes("invalid") || errMsg?.toLowerCase().includes("token");
+
+          // Auto-fallback: if the real token is expired/invalid and a demo token is available, retry
+          if (isInvalidToken && fallbackToken) {
+            console.warn("[DerivWS] Primary token invalid, retrying with demo token…");
+            if (sessionConfig.current) {
+              sessionConfig.current = { ...sessionConfig.current, token: fallbackToken };
+            }
+            send({ authorize: fallbackToken });
+            return;
+          }
+
+          clearPing();
+          const hint = isInvalidToken
+            ? `${errMsg}. Your Deriv API token has expired — please generate a new token at app.deriv.com and update it in Settings.`
             : errMsg;
           setError(hint);
           setStatus("error");
