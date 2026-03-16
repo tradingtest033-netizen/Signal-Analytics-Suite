@@ -11,7 +11,7 @@ import {
   ChevronUp, ChevronDown, Play, DollarSign, History,
   LayoutDashboard, LineChart, FlaskConical, Settings2, Radio,
   ListOrdered, Sparkles, StopCircle, X, Check, Wrench, ShieldCheck,
-  Crosshair, Gauge, Repeat2, Shield, Timer, Ban,
+  Crosshair, Gauge, Repeat2, Shield, Timer, Ban, Minus, Hash,
 } from "lucide-react";
 
 // ─── Markets & Config ────────────────────────────────────────────────────────
@@ -74,6 +74,7 @@ const STRATEGIES = [
   { id: "nexus",   name: "NexusBot",  subtitle: "Touch/No Touch automation",       badges: ["New"],                   color: "#06b6d4", icon: Crosshair },
   { id: "shield",  name: "ShieldX",   subtitle: "Smart hedge · dual barrier",      badges: ["New"],                   color: "#10b981", icon: Shield },
   { id: "scalp",   name: "ScalpX",    subtitle: "High-frequency digit scalping",   badges: ["New", "Auto"],           color: "#f97316", icon: Gauge },
+  { id: "differs", name: "DiffersX",  subtitle: "Digit Differs · confidence auto",  badges: ["New", "Auto"],           color: "#e879f9", icon: Minus },
 ];
 
 const NAV_LINKS = [
@@ -510,7 +511,7 @@ export default function DerivPage() {
   const [activeStrategy, setActiveStrategy] = useState("bouncex");
   const [strategyToggles, setStrategyToggles] = useState<Record<string, boolean>>({
     bouncex: true, snipex: false, edgex: false, digitx: false, accux: false, risex: false,
-    nexus: false, shield: false, scalp: false,
+    nexus: false, shield: false, scalp: false, differs: false,
   });
 
   // ── BounceX
@@ -524,6 +525,8 @@ export default function DerivPage() {
   const [hybridHalfBarrier,  setHybridHalfBarrier]  = useState(false);
   const [hybridAutoEnabled,  setHybridAutoEnabled]  = useState(false);
   const [hybridAutoMinConf,  setHybridAutoMinConf]  = useState(70);
+  const [hybridAutoCount,    setHybridAutoCount]    = useState(5);
+  const [hybridAutoFired,    setHybridAutoFired]    = useState(0);
   const [hybridBuying,       setHybridBuying]       = useState<"higher" | "lower" | "both" | null>(null);
   const [hybridAllFour,      setHybridAllFour]      = useState({ h1: "0.35", l1: "0.35", h2: "0.35", l2: "0.35" });
   const hybridFiringRef    = useRef(false);
@@ -575,6 +578,21 @@ export default function DerivPage() {
   const [shieldBuying,        setShieldBuying]        = useState(false);
   const [shieldRecovery,      setShieldRecovery]      = useState(false);
   const [shieldLastResult,    setShieldLastResult]    = useState<"win" | "loss" | null>(null);
+  const [shieldAutoCount,     setShieldAutoCount]     = useState(3);
+  const [shieldAutoMinConf,   setShieldAutoMinConf]   = useState(65);
+  const [shieldAutoRunning,   setShieldAutoRunning]   = useState(false);
+  const [shieldAutoResults,   setShieldAutoResults]   = useState({ placed: 0, pnl: 0 });
+  const shieldAutoStopRef = useRef(false);
+
+  // ── DiffersX
+  const [differsSymbol,      setDiffersSymbol]      = useState("R_10");
+  const [differsBarrier,     setDiffersBarrier]     = useState("5");
+  const [differsStake,       setDiffersStake]       = useState("1");
+  const [differsAutoCount,   setDiffersAutoCount]   = useState(5);
+  const [differsAutoMinConf, setDiffersAutoMinConf] = useState(65);
+  const [differsAutoRunning, setDiffersAutoRunning] = useState(false);
+  const [differsResults,     setDiffersResults]     = useState({ won: 0, lost: 0, pnl: 0 });
+  const differsStopRef = useRef(false);
 
   // ── ScalpX
   const [scalpSymbol,     setScalpSymbol]     = useState("R_10");
@@ -630,6 +648,27 @@ export default function DerivPage() {
   const hybridConfidence = Math.min(95, 50 + Math.abs(hybridHPct - 50) * 2.5);
   const currentSpot      = hybridPrices[hybridPrices.length - 1] ?? 0;
 
+  // ShieldX confidence — low avg price-change vs barrier offset = stable = good for hedge
+  const shieldPrices = deriv.priceHistory[shieldMarket] || [];
+  const shieldConf = useMemo(() => {
+    if (shieldPrices.length < 8) return 50;
+    const last = shieldPrices.slice(-20);
+    const changes = last.slice(1).map((p, i) => Math.abs(p - last[i]));
+    const avg = changes.reduce((s, c) => s + c, 0) / changes.length;
+    if (avg === 0) return 95;
+    const ratio = shieldBarrierOffset / avg;
+    return Math.max(20, Math.min(95, Math.round(50 + ratio * 20)));
+  }, [shieldPrices, shieldBarrierOffset]);
+
+  // DiffersX confidence — rarity of target digit in recent history
+  const differsTicks = deriv.tickHistory[differsSymbol] || [];
+  const differsConf = useMemo(() => {
+    if (differsTicks.length < 10) return 50;
+    const last = differsTicks.slice(-50);
+    const freq = last.filter((d: number) => d === parseInt(differsBarrier)).length / last.length;
+    return Math.max(5, Math.min(95, Math.round(50 + (0.10 - freq) * 450)));
+  }, [differsTicks, differsBarrier]);
+
   const netPnL = useMemo(() => deriv.recentTrades.reduce((s, t) => s + (t.profit ?? 0), 0), [deriv.recentTrades]);
   const fmtCur = (v: number) => (v >= 0 ? "+" : "") + v.toFixed(2);
 
@@ -646,8 +685,8 @@ export default function DerivPage() {
 
   useEffect(() => {
     if (deriv.status !== "authorized") return;
-    [nexusMarket, shieldMarket, scalpSymbol].forEach(s => deriv.subscribeTicks(s));
-  }, [deriv.status, nexusMarket, shieldMarket, scalpSymbol]);
+    [nexusMarket, shieldMarket, scalpSymbol, differsSymbol].forEach(s => deriv.subscribeTicks(s));
+  }, [deriv.status, nexusMarket, shieldMarket, scalpSymbol, differsSymbol]);
 
   // Risk limit auto-stop
   useEffect(() => {
@@ -658,14 +697,16 @@ export default function DerivPage() {
     }
   }, [netPnL, riskMaxLoss]);
 
-  // ── BounceX auto-trade
+  // ── BounceX auto-trade (respects count limit)
   useEffect(() => { hybridAutoRef.current = hybridAutoEnabled; }, [hybridAutoEnabled]);
   useEffect(() => {
     if (!hybridAutoRef.current || deriv.status !== "authorized" || hybridFiringRef.current) return;
     if (hybridConfidence < hybridAutoMinConf) return;
+    if (hybridAutoCount > 0 && hybridAutoFired >= hybridAutoCount) return;
     const now = Date.now();
     if (now - lastAutoTradeRef.current < hybridDuration * 900) return;
     lastAutoTradeRef.current = now;
+    setHybridAutoFired(f => f + 1);
     buyHybrid(hybridPrediction === "HIGHER" ? "higher" : "lower");
   }, [hybridMoves]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -869,6 +910,91 @@ export default function DerivPage() {
     }
     setScalpRunning(false);
   }, [deriv, scalpSymbol, scalpType, scalpBarrier, scalpStake, scalpCount, scalpInterval, scalpRunning, riskStopped]);
+
+  // ── ShieldX auto-trade
+  const runShieldAuto = useCallback(async () => {
+    if (shieldAutoRunning || deriv.status !== "authorized" || riskStopped) {
+      if (riskStopped) showToast("Risk limit reached — resume first.", "error");
+      return;
+    }
+    setShieldAutoRunning(true);
+    shieldAutoStopRef.current = false;
+    setShieldAutoResults({ placed: 0, pnl: 0 });
+    const currency = deriv.balance?.currency || "USD";
+    for (let i = 0; i < shieldAutoCount; i++) {
+      if (shieldAutoStopRef.current || riskStopped) break;
+      let waited = 0;
+      while (shieldConf < shieldAutoMinConf && waited < 30) {
+        if (shieldAutoStopRef.current || riskStopped) break;
+        await new Promise(r => setTimeout(r, 1000));
+        waited++;
+      }
+      if (shieldAutoStopRef.current || riskStopped) break;
+      const rawStake = parseFloat(shieldStake) || 1;
+      const stake = shieldRecovery && shieldLastResult === "loss" ? rawStake * 2 : rawStake;
+      const base = { symbol: shieldMarket, duration: shieldDuration, duration_unit: "s", basis: "stake", currency };
+      try {
+        await Promise.all([
+          deriv.buyContract({ ...base, contract_type: "CALL", amount: stake, barrier: `+${shieldBarrierOffset.toFixed(2)}` }, stake),
+          deriv.buyContract({ ...base, contract_type: "PUT",  amount: stake, barrier: `-${shieldBarrierOffset.toFixed(2)}` }, stake),
+        ]);
+        const estPnl = stake * 0.87 - stake;
+        setShieldLastResult("win");
+        setShieldAutoResults(p => ({ placed: p.placed + 1, pnl: p.pnl + estPnl }));
+        showToast(`Shield Auto ${i + 1}/${shieldAutoCount} placed ✓`);
+      } catch {
+        setShieldLastResult("loss");
+        setShieldAutoResults(p => ({ placed: p.placed + 1, pnl: p.pnl - stake * 2 }));
+        showToast(`Shield Auto ${i + 1} failed`, "error");
+      }
+      if (i < shieldAutoCount - 1) await new Promise(r => setTimeout(r, 3000));
+    }
+    setShieldAutoRunning(false);
+  }, [shieldAutoRunning, shieldAutoCount, shieldAutoMinConf, shieldConf, shieldMarket, shieldDuration, shieldStake, shieldBarrierOffset, shieldRecovery, shieldLastResult, deriv, riskStopped]);
+
+  // ── DiffersX auto-trade
+  const runDiffers = useCallback(async () => {
+    if (differsAutoRunning || deriv.status !== "authorized" || riskStopped) {
+      if (riskStopped) showToast("Risk limit reached — resume first.", "error");
+      return;
+    }
+    setDiffersAutoRunning(true);
+    differsStopRef.current = false;
+    setDiffersResults({ won: 0, lost: 0, pnl: 0 });
+    const currency = deriv.balance?.currency || "USD";
+    const n = Math.min(20, Math.max(1, differsAutoCount));
+    const stake = parseFloat(differsStake) || 1;
+    let won = 0, lost = 0, pnl = 0;
+    for (let i = 0; i < n; i++) {
+      if (differsStopRef.current || riskStopped) break;
+      let waited = 0;
+      while (differsConf < differsAutoMinConf && waited < 20) {
+        if (differsStopRef.current || riskStopped) break;
+        await new Promise(r => setTimeout(r, 1000));
+        waited++;
+      }
+      if (differsStopRef.current || riskStopped) break;
+      try {
+        const r = await deriv.buyContract({
+          contract_type: "DIGITDIFF", symbol: differsSymbol,
+          duration: 1, duration_unit: "t",
+          amount: stake, basis: "stake", currency,
+          barrier: differsBarrier,
+        }, stake);
+        won++;
+        pnl += stake * 0.87;
+        setDiffersResults({ won, lost, pnl });
+        showToast(`Differs ${i + 1}/${n} placed · #${r.contract_id}`);
+      } catch {
+        lost++;
+        pnl -= stake;
+        setDiffersResults({ won, lost, pnl });
+        showToast(`Differs ${i + 1} failed`, "error");
+      }
+      if (i < n - 1) await new Promise(r => setTimeout(r, 2000));
+    }
+    setDiffersAutoRunning(false);
+  }, [differsAutoRunning, differsAutoCount, differsAutoMinConf, differsConf, differsSymbol, differsStake, differsBarrier, deriv, riskStopped]);
 
   const isAuth     = deriv.status === "authorized";
   const connColor  = { authorized: "text-emerald-400", connecting: "text-amber-400", error: "text-red-400", disconnected: "text-gray-500", connected: "text-amber-400" }[deriv.status] || "text-gray-500";
@@ -1137,12 +1263,12 @@ export default function DerivPage() {
                 </div>
               </div>
 
-              {/* AI Prediction */}
+              {/* AI Prediction + Confidence Bar */}
               {hybridMoves.length >= 5 && (
                 <motion.div key={hybridPrediction} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }}
                   className={`rounded-2xl p-4 border ${hybridPrediction === "HIGHER" ? "border-emerald-500/20 bg-emerald-500/[0.07]" : "border-red-500/20 bg-red-500/[0.07]"}`}
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between mb-3">
                     <div className="flex items-center gap-3">
                       <div className={`w-10 h-10 rounded-2xl flex items-center justify-center ${hybridPrediction === "HIGHER" ? "bg-emerald-500/15" : "bg-red-500/15"}`}>
                         {hybridPrediction === "HIGHER" ? <ArrowUp size={20} className="text-emerald-400" /> : <ArrowDown size={20} className="text-red-400" />}
@@ -1153,9 +1279,23 @@ export default function DerivPage() {
                       </div>
                     </div>
                     <div className="text-right">
-                      <div className="text-xl font-bold text-white font-mono">{hybridConfidence.toFixed(0)}<span className="text-sm">%</span></div>
+                      <div className="text-xl font-bold text-white font-mono" style={{ color: hybridConfidence >= 75 ? "#10b981" : hybridConfidence >= 60 ? "#f59e0b" : "#ef4444" }}>{hybridConfidence.toFixed(0)}<span className="text-sm">%</span></div>
                       <div className="text-[9px] text-gray-500">confidence</div>
                     </div>
+                  </div>
+                  {/* Confidence bar */}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[9px] text-gray-500 mb-1">
+                      <span className="uppercase tracking-wider">Signal Strength</span>
+                      <span>{hybridConfidence >= 75 ? "Strong" : hybridConfidence >= 60 ? "Moderate" : "Weak"}</span>
+                    </div>
+                    <div className="relative h-2.5 bg-white/[0.06] rounded-full overflow-hidden">
+                      <div className="absolute inset-y-0 w-px bg-white/25 z-10" style={{ left: `${hybridAutoMinConf}%` }} />
+                      <div className="h-full rounded-full transition-all duration-700"
+                        style={{ width: `${hybridConfidence}%`, background: hybridConfidence >= 75 ? "linear-gradient(90deg,#10b98160,#10b981)" : hybridConfidence >= 60 ? "linear-gradient(90deg,#f59e0b60,#f59e0b)" : "linear-gradient(90deg,#ef444460,#ef4444)" }}
+                      />
+                    </div>
+                    <div className="text-[8px] text-gray-600 mt-0.5">Threshold marker at {hybridAutoMinConf}% · {hybridAutoFired}/{hybridAutoCount} auto trades fired</div>
                   </div>
                 </motion.div>
               )}
@@ -1174,19 +1314,36 @@ export default function DerivPage() {
               </button>
 
               {/* Auto Trading */}
-              <div className={`${S.card} flex items-center justify-between`}>
-                <div>
+              <div className={`${S.card} space-y-3`}>
+                <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5"><Bot size={12} className="text-violet-400" /><span className="text-xs font-bold text-white">Auto Trading</span></div>
-                  <p className="text-[9px] text-gray-500 mt-0.5">Executes {hybridPrediction} when confidence ≥ {hybridAutoMinConf}%</p>
-                </div>
-                <div className="flex items-center gap-2.5">
-                  <select className="bg-white/[0.04] border border-white/[0.07] rounded-lg px-2 py-1 text-[10px] text-white focus:outline-none" value={hybridAutoMinConf} onChange={e => setHybridAutoMinConf(Number(e.target.value))}>
-                    {[55,60,65,70,75,80,85].map(v => <option key={v} value={v}>{v}%</option>)}
-                  </select>
-                  <button onClick={() => setHybridAutoEnabled(v => !v)}>
+                  <button onClick={() => { setHybridAutoEnabled(v => !v); setHybridAutoFired(0); }}>
                     {hybridAutoEnabled ? <ToggleRight size={26} className="text-violet-400" /> : <ToggleLeft size={26} className="text-gray-700" />}
                   </button>
                 </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1">Min Confidence</label>
+                    <select className="bg-white/[0.04] border border-white/[0.07] rounded-lg px-2 py-1.5 text-[11px] text-white focus:outline-none w-full" value={hybridAutoMinConf} onChange={e => setHybridAutoMinConf(Number(e.target.value))}>
+                      {[55,60,65,70,75,80,85].map(v => <option key={v} value={v}>{v}%</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1">Trade Count</label>
+                    <select className="bg-white/[0.04] border border-white/[0.07] rounded-lg px-2 py-1.5 text-[11px] text-white focus:outline-none w-full" value={hybridAutoCount} onChange={e => setHybridAutoCount(Number(e.target.value))}>
+                      {[1,2,3,5,7,10,15,20].map(v => <option key={v} value={v}>{v} trade{v > 1 ? "s" : ""}</option>)}
+                    </select>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between text-[9px]">
+                  <span className="text-gray-500">Fires <span className="text-violet-300 font-bold">{hybridPrediction}</span> when confidence ≥ {hybridAutoMinConf}%</span>
+                  <button onClick={() => setHybridAutoFired(0)} className="text-amber-400 hover:text-amber-300 font-semibold text-[9px] underline underline-offset-2">Reset ({hybridAutoFired}/{hybridAutoCount})</button>
+                </div>
+                {hybridAutoEnabled && hybridAutoFired >= hybridAutoCount && (
+                  <div className="text-[9px] text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-xl px-3 py-1.5 text-center">
+                    ✓ {hybridAutoCount} trade{hybridAutoCount > 1 ? "s" : ""} completed — click Reset to run again
+                  </div>
+                )}
               </div>
 
               {/* All 4 Trades */}
@@ -1699,6 +1856,24 @@ export default function DerivPage() {
                 </div>
               </div>
 
+              {/* Confidence Bar */}
+              <div className={S.card}>
+                <p className={S.label}><Activity size={9} />Hedge Confidence · Market Stability</p>
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-[10px] text-gray-400">
+                    {shieldConf >= 75 ? "Low volatility — ideal for hedging" : shieldConf >= 55 ? "Moderate — hedge with care" : "High volatility — risky for hedge"}
+                  </span>
+                  <span className="font-mono text-sm font-bold" style={{ color: shieldConf >= 75 ? "#10b981" : shieldConf >= 55 ? "#f59e0b" : "#ef4444" }}>{shieldConf}%</span>
+                </div>
+                <div className="relative h-2.5 bg-white/[0.06] rounded-full overflow-hidden mb-1">
+                  <div className="absolute inset-y-0 w-px bg-white/25 z-10" style={{ left: `${shieldAutoMinConf}%` }} />
+                  <div className="h-full rounded-full transition-all duration-700"
+                    style={{ width: `${shieldConf}%`, background: shieldConf >= 75 ? "linear-gradient(90deg,#10b98160,#10b981)" : shieldConf >= 55 ? "linear-gradient(90deg,#f59e0b60,#f59e0b)" : "linear-gradient(90deg,#ef444460,#ef4444)" }}
+                  />
+                </div>
+                <div className="text-[8px] text-gray-600">Based on price volatility vs barrier offset · threshold at {shieldAutoMinConf}%</div>
+              </div>
+
               {/* How it works */}
               <div className="rounded-2xl p-4 border border-emerald-500/15 bg-emerald-500/[0.05] text-[10px] text-gray-400 space-y-1">
                 <p className="text-emerald-300 font-semibold">How ShieldX hedges</p>
@@ -1710,6 +1885,46 @@ export default function DerivPage() {
                 {shieldBuying ? <RefreshCw size={14} className="animate-spin" /> : <Shield size={14} />}
                 Place ShieldX Hedge · ${((shieldRecovery && shieldLastResult === "loss" ? (parseFloat(shieldStake) || 1) * 2 : (parseFloat(shieldStake) || 1)) * 2).toFixed(2)} total
               </button>
+
+              {/* Auto Trade Section */}
+              <div className={`${S.card} space-y-3`}>
+                <div className="flex items-center gap-1.5 mb-1"><Bot size={12} className="text-emerald-400" /><span className="text-xs font-bold text-white">Auto Trade</span></div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1">Min Confidence</label>
+                    <select className="bg-white/[0.04] border border-white/[0.07] rounded-lg px-2 py-1.5 text-[11px] text-white focus:outline-none w-full" value={shieldAutoMinConf} onChange={e => setShieldAutoMinConf(Number(e.target.value))}>
+                      {[50,55,60,65,70,75,80].map(v => <option key={v} value={v}>{v}%</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1">Trade Count</label>
+                    <select className="bg-white/[0.04] border border-white/[0.07] rounded-lg px-2 py-1.5 text-[11px] text-white focus:outline-none w-full" value={shieldAutoCount} onChange={e => setShieldAutoCount(Number(e.target.value))}>
+                      {[1,2,3,5,7,10].map(v => <option key={v} value={v}>{v} trade{v > 1 ? "s" : ""}</option>)}
+                    </select>
+                  </div>
+                </div>
+                <p className="text-[9px] text-gray-500">Places CALL+PUT hedge when confidence ≥ {shieldAutoMinConf}% · waits up to 30s per trade</p>
+                {shieldAutoResults.placed > 0 && (
+                  <div className="grid grid-cols-2 gap-2 text-center">
+                    <div className="bg-white/[0.03] rounded-xl p-2 border border-white/[0.05]">
+                      <div className="text-[8px] text-gray-600 mb-0.5">Placed</div>
+                      <div className="font-mono text-sm font-bold text-white">{shieldAutoResults.placed}/{shieldAutoCount}</div>
+                    </div>
+                    <div className="bg-white/[0.03] rounded-xl p-2 border border-white/[0.05]">
+                      <div className="text-[8px] text-gray-600 mb-0.5">Session P&L</div>
+                      <div className={`font-mono text-sm font-bold ${shieldAutoResults.pnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>{fmtCur(shieldAutoResults.pnl)}</div>
+                    </div>
+                  </div>
+                )}
+                <div className="grid grid-cols-2 gap-2">
+                  <button className={`${S.btn} text-white bg-gradient-to-r from-emerald-600 to-teal-700`} onClick={runShieldAuto} disabled={!isAuth || shieldAutoRunning}>
+                    {shieldAutoRunning ? <RefreshCw size={13} className="animate-spin" /> : <Bot size={13} />}{shieldAutoRunning ? "Running…" : "Start Auto"}
+                  </button>
+                  <button className={`${S.btn} text-white`} style={{ background: "#374151" }} onClick={() => { shieldAutoStopRef.current = true; setShieldAutoRunning(false); }} disabled={!shieldAutoRunning}>
+                    <StopCircle size={13} />Stop
+                  </button>
+                </div>
+              </div>
 
               <TradePanel deriv={deriv} fmtCur={fmtCur} showToast={showToast} />
             </div>
@@ -1821,6 +2036,161 @@ export default function DerivPage() {
               <div className="flex justify-between text-[10px] text-gray-500 px-1">
                 <span>Total at risk</span>
                 <span className="font-mono text-white font-bold">${((parseFloat(scalpStake) || 1) * scalpCount).toFixed(2)}</span>
+              </div>
+
+              <TradePanel deriv={deriv} fmtCur={fmtCur} showToast={showToast} />
+            </div>
+          )}
+
+          {/* ╔══ DIFFERSX ══════════════════════════════════════════════════════╗ */}
+          {activeStrategy === "differs" && (
+            <div className="p-5 space-y-4 max-w-[560px] mx-auto">
+              {/* Header */}
+              <div className="flex items-center justify-between pt-1">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-fuchsia-500/15 flex items-center justify-center"><Minus size={18} className="text-fuchsia-400" /></div>
+                  <div><h2 className="text-lg font-bold text-white tracking-tight">DiffersX</h2><p className="text-[10px] text-gray-500">Digit Differs · confidence-driven auto trader</p></div>
+                </div>
+                {isAuth && <span className="flex items-center gap-1.5 text-[10px] font-bold text-emerald-400 bg-emerald-400/8 border border-emerald-400/20 px-3 py-1 rounded-full"><span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />LIVE</span>}
+              </div>
+
+              {/* Price chart */}
+              <div className={S.card}>
+                <MiniPriceChart prices={deriv.priceHistory[differsSymbol] || []} color="#e879f9" label="Live Price · DiffersX" />
+              </div>
+
+              {/* Market + Barrier */}
+              <div className={`${S.card} space-y-3`}>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Market</label>
+                    <select className={S.sel} value={differsSymbol} onChange={e => setDiffersSymbol(e.target.value)}>
+                      {DIGIT_SYMBOLS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Barrier Digit (0–9)</label>
+                    <select className={S.sel} value={differsBarrier} onChange={e => setDiffersBarrier(e.target.value)}>
+                      {[0,1,2,3,4,5,6,7,8,9].map(d => <option key={d} value={String(d)}>{d}</option>)}
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Stake per trade ($)</label>
+                  <Input className="bg-white/[0.04] border-white/[0.08] text-white h-9 rounded-xl" value={differsStake} onChange={e => setDiffersStake(e.target.value)} type="number" min={0.35} step={0.35} />
+                </div>
+              </div>
+
+              {/* Live digit frequency board */}
+              {differsTicks.length > 0 && (
+                <div className={S.card}>
+                  <p className={S.label}><Hash size={9} />Digit Frequency · last {Math.min(50, differsTicks.length)} ticks</p>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {[0,1,2,3,4,5,6,7,8,9].map(d => {
+                      const last = differsTicks.slice(-50);
+                      const cnt  = last.filter((x: number) => x === d).length;
+                      const pct  = last.length > 0 ? Math.round(cnt / last.length * 100) : 0;
+                      const isTarget = String(d) === differsBarrier;
+                      return (
+                        <div key={d} className={`rounded-xl p-2 border text-center ${isTarget ? "border-fuchsia-500/40 bg-fuchsia-500/15" : "border-white/[0.06] bg-white/[0.02]"}`}>
+                          <div className={`text-base font-bold font-mono ${isTarget ? "text-fuchsia-300" : "text-gray-300"}`}>{d}</div>
+                          <div className={`text-[9px] font-semibold ${isTarget ? "text-fuchsia-400" : "text-gray-500"}`}>{pct}%</div>
+                          <div className="mt-1 h-1 bg-white/[0.06] rounded-full overflow-hidden">
+                            <div className="h-full rounded-full transition-all duration-500" style={{ width: `${pct * 4}%`, background: isTarget ? "#e879f9" : "#6b7280" }} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[9px] text-gray-600 mt-2">Target digit {differsBarrier} appears at {differsTicks.slice(-50).filter((x: number) => x === parseInt(differsBarrier)).length} / {Math.min(50, differsTicks.length)} ticks — lower = higher confidence for DIFFERS</p>
+                </div>
+              )}
+
+              {/* Confidence Bar */}
+              <div className={S.card}>
+                <p className={S.label}><Activity size={9} />Differs Confidence · Digit {differsBarrier} Rarity</p>
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-[10px] text-gray-400">
+                    {differsConf >= 75 ? `Digit ${differsBarrier} is rare — great time to trade DIFFERS` : differsConf >= 55 ? `Digit ${differsBarrier} near average — moderate signal` : `Digit ${differsBarrier} appearing often — avoid DIFFERS`}
+                  </span>
+                  <span className="font-mono text-sm font-bold" style={{ color: differsConf >= 75 ? "#e879f9" : differsConf >= 55 ? "#f59e0b" : "#ef4444" }}>{differsConf}%</span>
+                </div>
+                <div className="relative h-2.5 bg-white/[0.06] rounded-full overflow-hidden mb-1">
+                  <div className="absolute inset-y-0 w-px bg-white/25 z-10" style={{ left: `${differsAutoMinConf}%` }} />
+                  <div className="h-full rounded-full transition-all duration-700"
+                    style={{ width: `${differsConf}%`, background: differsConf >= 75 ? "linear-gradient(90deg,#e879f960,#e879f9)" : differsConf >= 55 ? "linear-gradient(90deg,#f59e0b60,#f59e0b)" : "linear-gradient(90deg,#ef444460,#ef4444)" }}
+                  />
+                </div>
+                <div className="text-[8px] text-gray-600">Auto-trade threshold marker at {differsAutoMinConf}% · 10% is baseline frequency</div>
+              </div>
+
+              {/* Manual trade button */}
+              <button
+                className={`${S.btn} text-white`}
+                style={{ background: "linear-gradient(135deg,#a21caf,#7c3aed)" }}
+                onClick={async () => {
+                  if (!isAuth || riskStopped) return;
+                  const currency = deriv.balance?.currency || "USD";
+                  const stake = parseFloat(differsStake) || 1;
+                  const r = await deriv.buyContract({ contract_type: "DIGITDIFF", symbol: differsSymbol, duration: 1, duration_unit: "t", amount: stake, basis: "stake", currency, barrier: differsBarrier }, stake);
+                  if (r) showToast(`DiffersX placed · #${r.contract_id}`);
+                }}
+                disabled={!isAuth}
+              >
+                <Minus size={14} />Place DIFFERS · Digit {differsBarrier} · ${parseFloat(differsStake).toFixed(2)}
+              </button>
+
+              {/* Auto Trade Section */}
+              <div className={`${S.card} space-y-3`}>
+                <div className="flex items-center gap-1.5 mb-1"><Bot size={12} className="text-fuchsia-400" /><span className="text-xs font-bold text-white">Auto Trade</span></div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1">Min Confidence</label>
+                    <select className="bg-white/[0.04] border border-white/[0.07] rounded-lg px-2 py-1.5 text-[11px] text-white focus:outline-none w-full" value={differsAutoMinConf} onChange={e => setDiffersAutoMinConf(Number(e.target.value))}>
+                      {[50,55,60,65,70,75,80].map(v => <option key={v} value={v}>{v}%</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1">Trade Count</label>
+                    <select className="bg-white/[0.04] border border-white/[0.07] rounded-lg px-2 py-1.5 text-[11px] text-white focus:outline-none w-full" value={differsAutoCount} onChange={e => setDiffersAutoCount(Number(e.target.value))}>
+                      {[1,2,3,5,7,10,15,20].map(v => <option key={v} value={v}>{v} trade{v > 1 ? "s" : ""}</option>)}
+                    </select>
+                  </div>
+                </div>
+                <p className="text-[9px] text-gray-500">Places DIFFERS on digit {differsBarrier} when confidence ≥ {differsAutoMinConf}% · waits up to 20s per trade</p>
+
+                {(differsResults.won + differsResults.lost) > 0 && (
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="bg-white/[0.03] rounded-xl p-2 border border-emerald-500/15">
+                      <div className="text-[8px] text-gray-600 mb-0.5">Won</div>
+                      <div className="font-mono text-sm font-bold text-emerald-400">{differsResults.won}</div>
+                    </div>
+                    <div className="bg-white/[0.03] rounded-xl p-2 border border-red-500/15">
+                      <div className="text-[8px] text-gray-600 mb-0.5">Lost</div>
+                      <div className="font-mono text-sm font-bold text-red-400">{differsResults.lost}</div>
+                    </div>
+                    <div className={`bg-white/[0.03] rounded-xl p-2 border ${differsResults.pnl >= 0 ? "border-emerald-500/15" : "border-red-500/15"}`}>
+                      <div className="text-[8px] text-gray-600 mb-0.5">P&L</div>
+                      <div className={`font-mono text-sm font-bold ${differsResults.pnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>{fmtCur(differsResults.pnl)}</div>
+                    </div>
+                  </div>
+                )}
+
+                {differsAutoRunning && (
+                  <div className="flex items-center justify-between text-[9px]">
+                    <span className="text-fuchsia-400">Auto running — waiting for confidence ≥ {differsAutoMinConf}%</span>
+                    <span className="font-mono text-gray-400">{differsResults.won + differsResults.lost}/{differsAutoCount}</span>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button className={`${S.btn} text-white`} style={{ background: "linear-gradient(135deg,#a21caf,#7c3aed)" }} onClick={runDiffers} disabled={!isAuth || differsAutoRunning}>
+                    {differsAutoRunning ? <RefreshCw size={13} className="animate-spin" /> : <Bot size={13} />}{differsAutoRunning ? "Running…" : `Run ${differsAutoCount} Trade${differsAutoCount > 1 ? "s" : ""}`}
+                  </button>
+                  <button className={`${S.btn} text-white`} style={{ background: "#374151" }} onClick={() => { differsStopRef.current = true; setDiffersAutoRunning(false); }} disabled={!differsAutoRunning}>
+                    <StopCircle size={13} />Stop
+                  </button>
+                </div>
               </div>
 
               <TradePanel deriv={deriv} fmtCur={fmtCur} showToast={showToast} />
