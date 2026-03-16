@@ -235,6 +235,8 @@ export function useDerivWS() {
         };
         setRecentTrades(trades => [newTrade, ...trades].slice(0, 50));
         setOpenContracts(prev => prev.filter(c => c.contract_id !== cid));
+        // Refresh balance immediately when a contract settles
+        send({ balance: 1 });
       } else {
         setOpenContracts(prev => {
           const filtered = prev.filter(c => c.contract_id !== cid);
@@ -477,10 +479,27 @@ export function useDerivWS() {
         if (!buy) return reject("No buy response from server");
         const contractId = buy.contract_id as number;
         resolve({ contract_id: contractId, buy_price: buy.buy_price as number });
+        // Subscribe to contract updates
         send({ proposal_open_contract: 1, contract_id: contractId, subscribe: 1 });
+        // Delayed refreshes to clear any stuck contracts (fast-settling digit contracts
+        // may resolve before the subscription is received by the server)
+        setTimeout(() => {
+          send({ portfolio: 1 });
+          send({ profit_table: 1, limit: 50, description: 1 });
+          send({ balance: 1 }); // force balance refresh
+        }, 3000);
+        setTimeout(() => {
+          send({ portfolio: 1 });
+          send({ profit_table: 1, limit: 50, description: 1 });
+          send({ balance: 1 });
+        }, 10000);
       });
     });
   }, [send]);
+
+  const clearRecentTrades = useCallback(() => {
+    setRecentTrades([]);
+  }, []);
 
   const sellContract = useCallback((contractId: number): Promise<void> => {
     return new Promise((resolve, reject) => {
@@ -527,6 +546,7 @@ export function useDerivWS() {
     getProposal,
     buyContract,
     sellContract,
+    clearRecentTrades,
     refreshPortfolio,
   };
 }

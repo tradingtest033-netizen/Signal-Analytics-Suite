@@ -559,30 +559,57 @@ function RecentDigitsStrip({ lastDigit }: { lastDigit: number | null }) {
 
 // ─── TradePanel ───────────────────────────────────────────────────────────────
 
+function fmtTime(epoch: number): string {
+  if (!epoch) return "—";
+  const d = new Date(epoch * 1000);
+  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
 function TradePanel({ deriv, fmtCur, showToast }: {
   deriv: ReturnType<typeof useDerivWS>;
   fmtCur: (v: number) => string;
   showToast: (m: string, t?: "success" | "error") => void;
 }) {
-  const wins = deriv.recentTrades.filter(t => (t.profit ?? 0) > 0).length;
-  const net  = deriv.recentTrades.reduce((s, t) => s + (t.profit ?? 0), 0);
-  const wr   = deriv.recentTrades.length > 0 ? Math.round((wins / deriv.recentTrades.length) * 100) : 0;
+  const wins   = deriv.recentTrades.filter(t => (t.profit ?? 0) > 0).length;
+  const losses = deriv.recentTrades.filter(t => (t.profit ?? 0) < 0).length;
+  const net    = deriv.recentTrades.reduce((s, t) => s + (t.profit ?? 0), 0);
+  const wr     = deriv.recentTrades.length > 0 ? Math.round((wins / deriv.recentTrades.length) * 100) : 0;
 
   return (
     <>
+      {/* ── Active Contracts ─────────────────────────────────── */}
       {deriv.openContracts.length > 0 && (
         <div className={S.card}>
-          <div className="flex items-center justify-between mb-2.5">
-            <span className={S.label}><DollarSign size={10} />Open · {deriv.openContracts.length}</span>
-            <button onClick={deriv.refreshPortfolio} className="text-gray-600 hover:text-gray-300"><RefreshCw size={11} /></button>
+          <div className="flex items-center justify-between mb-3">
+            <span className={S.label}><DollarSign size={10} />Active Contracts · {deriv.openContracts.length}</span>
+            <button onClick={deriv.refreshPortfolio} className="text-gray-600 hover:text-gray-300 transition-colors"><RefreshCw size={11} /></button>
           </div>
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             {deriv.openContracts.map(c => (
-              <div key={c.contract_id} className={`flex items-center justify-between p-2 rounded-xl text-xs border ${(c.profit ?? 0) >= 0 ? "border-emerald-500/15 bg-emerald-500/5" : "border-red-500/15 bg-red-500/5"}`}>
-                <span className="text-gray-300 font-medium">{c.contract_type} · {c.symbol}</span>
-                <div className="flex items-center gap-2">
-                  <span className={`font-mono font-bold ${(c.profit ?? 0) >= 0 ? "text-emerald-400" : "text-red-400"}`}>{fmtCur(c.profit ?? 0)}</span>
-                  <button onClick={() => deriv.sellContract(c.contract_id).catch(e => showToast(String(e), "error"))} className="text-[9px] px-1.5 py-0.5 rounded-lg bg-red-500/15 text-red-400 border border-red-500/25 hover:bg-red-500/25">Sell</button>
+              <div key={c.contract_id} className={`rounded-xl border p-3 ${(c.profit ?? 0) >= 0 ? "border-emerald-500/20 bg-emerald-500/5" : "border-red-500/20 bg-red-500/5"}`}>
+                <div className="flex items-center justify-between mb-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-md ${(c.profit ?? 0) >= 0 ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/25" : "bg-red-500/15 text-red-400 border border-red-500/25"}`}>
+                      {(c.profit ?? 0) >= 0 ? "▲ IN PROFIT" : "▼ AT LOSS"}
+                    </span>
+                    <span className="text-[9px] text-gray-500 font-mono">#{c.contract_id}</span>
+                  </div>
+                  <button
+                    onClick={() => deriv.sellContract(c.contract_id).catch(e => showToast(String(e), "error"))}
+                    className="text-[9px] px-2 py-1 rounded-lg bg-red-500/15 text-red-400 border border-red-500/25 hover:bg-red-500/25 font-semibold transition-colors"
+                  >Sell Now</button>
+                </div>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="text-[11px] font-semibold text-white">{c.contract_type}</div>
+                    <div className="text-[9px] text-gray-500">{c.symbol} · Stake {fmtCur(c.buy_price)}</div>
+                  </div>
+                  <div className="text-right">
+                    <div className={`font-mono font-bold text-sm ${(c.profit ?? 0) >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+                      {(c.profit ?? 0) >= 0 ? "+" : ""}{fmtCur(c.profit ?? 0)}
+                    </div>
+                    {c.current_spot && <div className="text-[9px] text-gray-600 font-mono">@ {c.current_spot}</div>}
+                  </div>
                 </div>
               </div>
             ))}
@@ -590,31 +617,79 @@ function TradePanel({ deriv, fmtCur, showToast }: {
         </div>
       )}
 
+      {/* ── Trade History ─────────────────────────────────────── */}
       <div className={S.card}>
         <div className="flex items-center justify-between mb-3">
-          <span className={S.label}><History size={10} />Trade History</span>
-          <button onClick={deriv.refreshPortfolio} className="text-gray-600 hover:text-gray-300"><RefreshCw size={11} /></button>
-        </div>
-        <div className="grid grid-cols-2 gap-2 mb-3">
-          <div className="bg-white/[0.03] rounded-xl p-2.5 border border-white/5">
-            <div className="text-[9px] text-gray-500 mb-0.5">Net P&L</div>
-            <div className={`font-mono text-base font-bold ${net >= 0 ? "text-emerald-400" : "text-red-400"}`}>{fmtCur(net)} <span className="text-xs font-normal text-gray-500">USD</span></div>
-          </div>
-          <div className="bg-white/[0.03] rounded-xl p-2.5 border border-white/5">
-            <div className="text-[9px] text-gray-500 mb-0.5">Win Rate</div>
-            <div className="font-mono text-base font-bold text-white">{wr}% <span className="text-[10px] font-normal text-gray-500">({wins}/{deriv.recentTrades.length})</span></div>
+          <span className={S.label}><History size={10} />Trade History · {deriv.recentTrades.length} trades</span>
+          <div className="flex items-center gap-1.5">
+            <button onClick={deriv.refreshPortfolio} className="text-gray-600 hover:text-gray-300 transition-colors"><RefreshCw size={11} /></button>
+            {deriv.recentTrades.length > 0 && (
+              <button
+                onClick={deriv.clearRecentTrades}
+                className="text-[9px] px-2 py-0.5 rounded-lg text-red-400 border border-red-500/20 bg-red-500/8 hover:bg-red-500/15 font-semibold transition-colors"
+              >Clear</button>
+            )}
           </div>
         </div>
+
+        {/* Stats row */}
+        <div className="grid grid-cols-3 gap-2 mb-3">
+          <div className="bg-white/[0.03] rounded-xl p-2.5 border border-white/[0.05] text-center">
+            <div className="text-[8px] text-gray-500 mb-0.5 uppercase tracking-wide">Net P&L</div>
+            <div className={`font-mono text-sm font-bold ${net >= 0 ? "text-emerald-400" : "text-red-400"}`}>{fmtCur(net)}</div>
+          </div>
+          <div className="bg-white/[0.03] rounded-xl p-2.5 border border-white/[0.05] text-center">
+            <div className="text-[8px] text-gray-500 mb-0.5 uppercase tracking-wide">Win Rate</div>
+            <div className="font-mono text-sm font-bold text-white">{wr}%</div>
+          </div>
+          <div className="bg-white/[0.03] rounded-xl p-2.5 border border-white/[0.05] text-center">
+            <div className="text-[8px] text-gray-500 mb-0.5 uppercase tracking-wide">W / L</div>
+            <div className="font-mono text-sm font-bold">
+              <span className="text-emerald-400">{wins}</span>
+              <span className="text-gray-600"> / </span>
+              <span className="text-red-400">{losses}</span>
+            </div>
+          </div>
+        </div>
+
         {deriv.recentTrades.length === 0 ? (
-          <div className="text-[11px] text-gray-600 text-center py-3">No trades yet this session</div>
+          <div className="text-[11px] text-gray-600 text-center py-6 flex flex-col items-center gap-1.5">
+            <History size={16} className="text-gray-700" />
+            No trades yet this session
+          </div>
         ) : (
-          <div className="space-y-1.5 max-h-48 overflow-y-auto">
-            {deriv.recentTrades.slice(0, 12).map(t => (
-              <div key={t.transaction_id} className={`flex items-center justify-between p-2 rounded-xl text-xs border ${(t.profit ?? 0) > 0 ? "border-emerald-500/12 bg-emerald-500/4" : "border-red-500/12 bg-red-500/4"}`}>
-                <span className="text-gray-400">{t.contract_type} · <span className="text-gray-500">{t.symbol}</span></span>
-                <span className={`font-mono font-bold ${(t.profit ?? 0) > 0 ? "text-emerald-400" : "text-red-400"}`}>{fmtCur(t.profit ?? 0)}</span>
-              </div>
-            ))}
+          <div className="space-y-2 max-h-[520px] overflow-y-auto pr-0.5">
+            {deriv.recentTrades.map(t => {
+              const profit = t.profit ?? 0;
+              const won = profit > 0;
+              return (
+                <div key={`${t.transaction_id}-${t.contract_id}`}
+                  className={`rounded-xl border p-3 ${won ? "border-emerald-500/15 bg-emerald-500/[0.04]" : "border-red-500/15 bg-red-500/[0.04]"}`}
+                >
+                  {/* Top row */}
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center gap-1.5">
+                      <span className={`text-[8px] font-bold px-1.5 py-0.5 rounded-md uppercase tracking-wider ${won ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/20" : "bg-red-500/15 text-red-400 border border-red-500/20"}`}>
+                        {won ? "WON" : "LOST"}
+                      </span>
+                      <span className="text-[10px] font-semibold text-white">{t.contract_type}</span>
+                    </div>
+                    <span className={`font-mono font-bold text-sm ${won ? "text-emerald-400" : "text-red-400"}`}>
+                      {won ? "+" : ""}{fmtCur(profit)}
+                    </span>
+                  </div>
+                  {/* Detail row */}
+                  <div className="flex items-center justify-between text-[9px] text-gray-500">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono bg-white/[0.04] px-1.5 py-0.5 rounded-md border border-white/[0.06] text-gray-400">{t.symbol}</span>
+                      <span>Stake <span className="text-gray-400 font-mono">{fmtCur(t.buy_price)}</span></span>
+                      {t.sell_price != null && <span>→ <span className="text-gray-400 font-mono">{fmtCur(t.sell_price)}</span></span>}
+                    </div>
+                    <span className="font-mono text-gray-600">{fmtTime(t.purchase_time)}</span>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
@@ -1286,35 +1361,75 @@ export default function DerivPage() {
 
           {/* Account card */}
           <div className="p-3 border-b border-white/[0.05]">
-            <div className={`${S.card} !p-3`}>
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Account</span>
-                <span className={`text-[9px] font-bold ${connColor}`}>
-                  {deriv.status === "authorized" ? "● Live" : deriv.status === "connecting" ? "● Connecting" : "○ Offline"}
-                </span>
+            <div className="rounded-2xl border border-white/[0.07] overflow-hidden" style={{ background: "linear-gradient(135deg,#0c0e20 0%,#080b18 100%)" }}>
+              {/* Account header bar */}
+              <div className="px-4 pt-4 pb-3 border-b border-white/[0.05]">
+                <div className="flex items-center justify-between mb-1">
+                  <div className="flex items-center gap-2">
+                    <div className={`w-2 h-2 rounded-full ${deriv.status === "authorized" ? "bg-emerald-400" : deriv.status === "connecting" ? "bg-amber-400 animate-pulse" : "bg-gray-600"}`} />
+                    <span className="text-[10px] font-bold text-gray-300 uppercase tracking-wider">
+                      {deriv.balance?.is_virtual ? "Demo Account" : "Live Account"}
+                    </span>
+                  </div>
+                  <span className={`text-[9px] font-semibold px-2 py-0.5 rounded-full border ${
+                    deriv.status === "authorized" ? "text-emerald-400 bg-emerald-500/10 border-emerald-500/25"
+                    : deriv.status === "connecting" ? "text-amber-400 bg-amber-500/10 border-amber-500/25"
+                    : "text-gray-600 bg-white/[0.04] border-white/[0.08]"
+                  }`}>
+                    {deriv.status === "authorized" ? "Connected" : deriv.status === "connecting" ? "Connecting…" : "Offline"}
+                  </span>
+                </div>
+                {deriv.balance && (
+                  <div className="text-[10px] text-gray-500 font-mono">{deriv.balance.loginid}</div>
+                )}
               </div>
-              {deriv.balance && <div className="text-[9px] text-gray-500 mb-2">{deriv.balance.is_virtual ? "Demo Account" : "Live Account"} · {deriv.balance.loginid}</div>}
-              <div className="grid grid-cols-2 gap-1.5 mb-2.5">
-                <div className="bg-white/[0.03] rounded-xl p-2 border border-white/[0.05]">
-                  <div className="text-[8px] text-gray-600 mb-0.5">Balance</div>
-                  <div className="font-mono text-[11px] font-bold text-white">{deriv.balance ? deriv.balance.balance.toFixed(2) : "—"}<span className="text-gray-500 text-[9px] ml-0.5">{deriv.balance?.currency}</span></div>
+
+              {/* Balance + P&L */}
+              <div className="px-4 py-3 grid grid-cols-2 gap-3 border-b border-white/[0.04]">
+                <div>
+                  <div className="text-[9px] text-gray-600 uppercase tracking-wide mb-1">Balance</div>
+                  <div className="font-mono text-lg font-bold text-white leading-none">
+                    {deriv.balance ? deriv.balance.balance.toFixed(2) : "—"}
+                  </div>
+                  <div className="text-[9px] text-gray-600 mt-0.5">{deriv.balance?.currency ?? "USD"}</div>
                 </div>
-                <div className="bg-white/[0.03] rounded-xl p-2 border border-white/[0.05]">
-                  <div className="text-[8px] text-gray-600 mb-0.5">Session P&L</div>
-                  <div className={`font-mono text-[11px] font-bold ${netPnL >= 0 ? "text-emerald-400" : "text-red-400"}`}>{fmtCur(netPnL)}</div>
+                <div>
+                  <div className="text-[9px] text-gray-600 uppercase tracking-wide mb-1">Session P&L</div>
+                  <div className={`font-mono text-lg font-bold leading-none ${netPnL >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+                    {netPnL >= 0 ? "+" : ""}{fmtCur(netPnL)}
+                  </div>
+                  <div className="text-[9px] text-gray-600 mt-0.5">{deriv.recentTrades.length} trade{deriv.recentTrades.length !== 1 ? "s" : ""}</div>
                 </div>
               </div>
-              {isAuth ? (
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button onClick={deriv.disconnect} className="text-[9px] py-1.5 rounded-lg border border-red-500/30 bg-red-500/8 text-red-400 hover:bg-red-500/15 font-semibold">Disconnect</button>
-                  <button onClick={deriv.balance?.is_virtual ? deriv.switchToReal : deriv.switchToDemo} className="text-[9px] py-1.5 rounded-lg border border-violet-500/30 bg-violet-500/8 text-violet-300 hover:bg-violet-500/15 font-semibold">
-                    {deriv.balance?.is_virtual ? "→ Real" : "→ Demo"}
-                  </button>
-                </div>
-              ) : (
-                <button onClick={deriv.connect} className="w-full text-[9px] py-1.5 rounded-lg border border-violet-500/30 bg-violet-500/8 text-violet-300 hover:bg-violet-500/15 font-semibold">Connect to Deriv</button>
-              )}
-              {deriv.error && <div className="mt-2 text-[9px] text-red-400 bg-red-500/8 rounded-xl p-2 flex items-start gap-1.5 border border-red-500/20"><AlertCircle size={9} className="shrink-0 mt-0.5" />{deriv.error}</div>}
+
+              {/* Action buttons */}
+              <div className="px-4 py-3">
+                {isAuth ? (
+                  <div className="flex flex-col gap-2">
+                    <button
+                      onClick={deriv.balance?.is_virtual ? deriv.switchToReal : deriv.switchToDemo}
+                      className="w-full text-[10px] py-2 rounded-xl border border-violet-500/30 bg-violet-500/10 text-violet-300 hover:bg-violet-500/20 font-semibold transition-colors flex items-center justify-center gap-1.5"
+                    >
+                      <RefreshCw size={10} />
+                      {deriv.balance?.is_virtual ? "Switch to Real Account" : "Switch to Demo Account"}
+                    </button>
+                    <button
+                      onClick={deriv.disconnect}
+                      className="w-full text-[10px] py-2 rounded-xl border border-red-500/25 bg-red-500/8 text-red-400 hover:bg-red-500/15 font-semibold transition-colors"
+                    >Disconnect</button>
+                  </div>
+                ) : (
+                  <button
+                    onClick={deriv.connect}
+                    className="w-full text-[10px] py-2 rounded-xl border border-violet-500/30 bg-violet-500/10 text-violet-300 hover:bg-violet-500/20 font-bold transition-colors"
+                  >Connect to Deriv</button>
+                )}
+                {deriv.error && (
+                  <div className="mt-2.5 text-[9px] text-red-400 bg-red-500/8 rounded-xl p-2.5 flex items-start gap-1.5 border border-red-500/20">
+                    <AlertCircle size={10} className="shrink-0 mt-0.5" />{deriv.error}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
