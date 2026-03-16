@@ -65,8 +65,8 @@ export interface DerivTrade {
 
 type DerivWSStatus = "disconnected" | "connecting" | "connected" | "authorized" | "error";
 
-function getLastDigit(quote: number): number {
-  const str = quote.toFixed(5);
+function getLastDigit(quote: number, pipSize = 5): number {
+  const str = quote.toFixed(pipSize);
   return parseInt(str[str.length - 1]);
 }
 
@@ -182,7 +182,8 @@ export function useDerivWS() {
       const tick = msg.tick as Record<string, unknown>;
       const symbol = tick.symbol as string;
       const quote = tick.quote as number;
-      const lastDigit = getLastDigit(quote);
+      const pipSize = typeof tick.pip_size === "number" ? tick.pip_size : 5;
+      const lastDigit = getLastDigit(quote, pipSize);
       setTicks(prev => ({
         ...prev,
         [symbol]: { symbol, quote, epoch: tick.epoch as number, pip_size: tick.pip_size as number },

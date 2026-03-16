@@ -65,16 +65,16 @@ const GROWTH_RATES = [
 // ─── Strategy Definitions ────────────────────────────────────────────────────
 
 const STRATEGIES = [
-  { id: "bouncex", name: "Fusion",    subtitle: "Higher/Lower barrier analysis",  tradetype: "Contract: CALL · PUT", badges: ["Premium", "AI-Powered"], color: "#a78bfa", icon: TrendingUp },
-  { id: "snipex",  name: "SnipeX",    subtitle: "Precision digit targeting",       badges: ["Guide", "Video"],        color: "#38bdf8", icon: Zap },
-  { id: "edgex",   name: "EdgeX",     subtitle: "Over/Under threshold engine",     badges: ["Guide", "Video"],        color: "#fbbf24", icon: Activity },
-  { id: "digitx",  name: "DigitX",    subtitle: "Even/Odd pattern intelligence",   badges: ["Guide"],                 color: "#34d399", icon: CircleDot },
-  { id: "accux",   name: "AccuX",     subtitle: "Compound accumulator growth",     badges: ["Guide"],                 color: "#c084fc", icon: Target },
-  { id: "risex",   name: "RiseX",     subtitle: "Automated Rise/Fall execution",   badges: ["Guide"],                 color: "#f472b6", icon: Bot,       warning: "Max 4 trades/session" },
-  { id: "nexus",   name: "NexusBot",  subtitle: "Touch/No Touch automation",       badges: ["New"],                   color: "#06b6d4", icon: Crosshair },
-  { id: "shield",  name: "ShieldX",   subtitle: "Smart hedge · dual barrier",      badges: ["New"],                   color: "#10b981", icon: Shield },
-  { id: "scalp",   name: "ScalpX",    subtitle: "High-frequency digit scalping",   badges: ["New", "Auto"],           color: "#f97316", icon: Gauge },
-  { id: "differs", name: "DiffersX",  subtitle: "Digit Differs · confidence auto",  badges: ["New", "Auto"],           color: "#e879f9", icon: Minus },
+  { id: "bouncex", name: "Fusion",    subtitle: "Higher/Lower barrier analysis",   tradetype: "Contract: CALL · PUT", badges: ["Premium", "AI-Powered"], color: "#a78bfa", icon: TrendingUp },
+  { id: "shield",  name: "ShieldX",   subtitle: "Smart hedge · dual barrier",       badges: ["Main", "Auto"],          color: "#10b981", icon: Shield },
+  { id: "differs", name: "DiffersX",  subtitle: "Digit Differs · confidence auto",  badges: ["Main", "Auto"],          color: "#e879f9", icon: Minus },
+  { id: "snipex",  name: "SnipeX",    subtitle: "Precision digit targeting",        badges: ["Guide", "Video"],        color: "#38bdf8", icon: Zap },
+  { id: "edgex",   name: "EdgeX",     subtitle: "Over/Under threshold engine",      badges: ["Guide", "Video"],        color: "#fbbf24", icon: Activity },
+  { id: "digitx",  name: "DigitX",    subtitle: "Even/Odd pattern intelligence",    badges: ["Guide"],                 color: "#34d399", icon: CircleDot },
+  { id: "accux",   name: "AccuX",     subtitle: "Compound accumulator growth",      badges: ["Guide"],                 color: "#c084fc", icon: Target },
+  { id: "risex",   name: "RiseX",     subtitle: "Automated Rise/Fall execution",    badges: ["Guide"],                 color: "#f472b6", icon: Bot,       warning: "Max 4 trades/session" },
+  { id: "nexus",   name: "NexusBot",  subtitle: "Touch/No Touch automation",        badges: ["New"],                   color: "#06b6d4", icon: Crosshair },
+  { id: "scalp",   name: "ScalpX",    subtitle: "High-frequency digit scalping",    badges: ["New", "Auto"],           color: "#f97316", icon: Gauge },
 ];
 
 // ─── Strategy Info (how it works + risk disclaimer) ──────────────────────────
@@ -286,7 +286,13 @@ function StrategyCard({ strategy, isActive, toggled, onToggle, onClick }: {
           <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
             <span className="text-[13px] font-bold text-white">{strategy.name}</span>
             {strategy.badges.map(b => (
-              <span key={b} className={`text-[8px] px-1.5 py-px rounded-md font-bold uppercase tracking-wide ${b === "Premium" ? "bg-violet-500/20 text-violet-300 border border-violet-500/30" : b === "AI-Powered" ? "bg-amber-500/20 text-amber-300 border border-amber-500/30" : b === "Video" ? "bg-red-500/20 text-red-300 border border-red-500/30" : "bg-white/8 text-gray-400 border border-white/10"}`}>{b}</span>
+              <span key={b} className={`text-[8px] px-1.5 py-px rounded-md font-bold uppercase tracking-wide ${
+                b === "Main"       ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                : b === "Premium"  ? "bg-violet-500/20 text-violet-300 border border-violet-500/30"
+                : b === "AI-Powered" ? "bg-amber-500/20 text-amber-300 border border-amber-500/30"
+                : b === "Video"    ? "bg-red-500/20 text-red-300 border border-red-500/30"
+                : "bg-white/8 text-gray-400 border border-white/10"
+              }`}>{b}</span>
             ))}
           </div>
           <p className="text-[11px] text-gray-500 leading-snug">{strategy.subtitle}</p>
@@ -626,8 +632,8 @@ export default function DerivPage() {
   const [activeStrategy, setActiveStrategy] = useState("bouncex");
   const [strategyModal,  setStrategyModal]  = useState<string | null>(null);
   const [strategyToggles, setStrategyToggles] = useState<Record<string, boolean>>({
-    bouncex: true, snipex: false, edgex: false, digitx: false, accux: false, risex: false,
-    nexus: false, shield: false, scalp: false, differs: false,
+    bouncex: true, shield: true, differs: true,
+    snipex: false, edgex: false, digitx: false, accux: false, risex: false, nexus: false, scalp: false,
   });
 
   // ── BounceX
@@ -1359,12 +1365,22 @@ export default function DerivPage() {
           {/* Strategy list */}
           <div className="flex-1 p-3 space-y-1.5">
             <p className={S.label + " pt-1"}><ShieldCheck size={9} />Strategies</p>
-            {STRATEGIES.map(s => (
-              <StrategyCard key={s.id} strategy={s} isActive={activeStrategy === s.id} toggled={strategyToggles[s.id] ?? false}
-                onToggle={() => setStrategyToggles(p => ({ ...p, [s.id]: !p[s.id] }))}
-                onClick={() => setStrategyModal(s.id)}
-              />
-            ))}
+            {STRATEGIES.flatMap((s, idx) => {
+              const card = (
+                <StrategyCard key={s.id} strategy={s} isActive={activeStrategy === s.id} toggled={strategyToggles[s.id] ?? false}
+                  onToggle={() => setStrategyToggles(p => ({ ...p, [s.id]: !p[s.id] }))}
+                  onClick={() => setStrategyModal(s.id)}
+                />
+              );
+              if (idx === 2) return [card, (
+                <div key="main-divider" className="flex items-center gap-2 py-1">
+                  <div className="flex-1 h-px bg-white/[0.05]" />
+                  <span className="text-[8px] text-gray-700 uppercase tracking-widest font-bold">More</span>
+                  <div className="flex-1 h-px bg-white/[0.05]" />
+                </div>
+              )];
+              return [card];
+            })}
           </div>
         </aside>
 
