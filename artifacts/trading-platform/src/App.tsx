@@ -1,17 +1,14 @@
-import { Switch, Route, Router as WouterRouter } from "wouter";
+import { Switch, Route, Router as WouterRouter, Redirect, useLocation } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { ReactNode } from "react";
 import NotFound from "@/pages/not-found";
 
-// Page Imports
 import Dashboard from "./pages/Dashboard";
-import Markets from "./pages/Markets";
-import Signals from "./pages/Signals";
-import Backtest from "./pages/Backtest";
-import Performance from "./pages/Performance";
 import DerivPage from "./pages/Deriv";
 import SettingsPage from "./pages/Settings";
+import LoginPage from "./pages/Login";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -22,16 +19,31 @@ const queryClient = new QueryClient({
   }
 });
 
+function isAuthenticated() {
+  return !!(localStorage.getItem("deriv_real_token") || localStorage.getItem("deriv_demo_token"));
+}
+
+function AuthGuard({ children }: { children: ReactNode }) {
+  const [location] = useLocation();
+  if (!isAuthenticated() && location !== "/login") {
+    return <Redirect to="/login" />;
+  }
+  return <>{children}</>;
+}
+
 function Router() {
   return (
     <Switch>
-      <Route path="/" component={Dashboard} />
-      <Route path="/markets" component={Markets} />
-      <Route path="/signals" component={Signals} />
-      <Route path="/backtest" component={Backtest} />
-      <Route path="/performance" component={Performance} />
-      <Route path="/deriv" component={DerivPage} />
-      <Route path="/settings" component={SettingsPage} />
+      <Route path="/login" component={LoginPage} />
+      <Route path="/">
+        {() => <AuthGuard><Dashboard /></AuthGuard>}
+      </Route>
+      <Route path="/deriv">
+        {() => <AuthGuard><DerivPage /></AuthGuard>}
+      </Route>
+      <Route path="/settings">
+        {() => <AuthGuard><SettingsPage /></AuthGuard>}
+      </Route>
       <Route component={NotFound} />
     </Switch>
   );

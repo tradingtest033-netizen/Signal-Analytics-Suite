@@ -1,16 +1,12 @@
-import { ReactNode } from "react";
+import { useState, useEffect, ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { 
-  LayoutDashboard, 
-  LineChart, 
-  Zap, 
-  FlaskConical, 
-  Activity,
-  Menu,
-  Bell,
-  Search,
+import {
+  LayoutDashboard,
   Radio,
   Settings2,
+  Bell,
+  Search,
+  LogOut,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,17 +15,31 @@ interface LayoutProps {
   children: ReactNode;
 }
 
+const LS_REAL = "deriv_real_token";
+const LS_DEMO = "deriv_demo_token";
+
 export function Layout({ children }: LayoutProps) {
-  const [location] = useLocation();
+  const [location, navigate] = useLocation();
+  const [loginid, setLoginid] = useState("");
+  const [isVirtual, setIsVirtual] = useState(false);
+
+  useEffect(() => {
+    const r = localStorage.getItem(LS_REAL);
+    const d = localStorage.getItem(LS_DEMO);
+    if (r) { setLoginid("Real Account"); setIsVirtual(false); }
+    else if (d) { setLoginid("Demo Account"); setIsVirtual(true); }
+  }, []);
+
+  const handleLogout = () => {
+    localStorage.removeItem(LS_REAL);
+    localStorage.removeItem(LS_DEMO);
+    navigate("/login");
+  };
 
   const navItems = [
-    { href: "/", label: "Dashboard", icon: LayoutDashboard },
-    { href: "/markets", label: "Markets", icon: LineChart },
-    { href: "/signals", label: "AI Signals", icon: Zap },
-    { href: "/backtest", label: "Backtesting", icon: FlaskConical },
-    { href: "/performance", label: "Performance", icon: Activity },
-    { href: "/deriv", label: "Live Trading", icon: Radio },
-    { href: "/settings", label: "Settings", icon: Settings2 },
+    { href: "/",        label: "Dashboard",    icon: LayoutDashboard },
+    { href: "/deriv",   label: "Live Trading", icon: Radio },
+    { href: "/settings", label: "Settings",    icon: Settings2 },
   ];
 
   return (
@@ -80,23 +90,28 @@ export function Layout({ children }: LayoutProps) {
           })}
         </nav>
 
-        {/* Footer */}
+        {/* Footer — account info + logout */}
         <div className="p-3 border-t border-white/5">
           <div className="rounded-xl p-3 border border-white/6 bg-white/[0.02]">
             <div className="flex items-center gap-2.5 mb-2.5">
-              <div className="w-7 h-7 rounded-full bg-violet-500/20 flex items-center justify-center">
-                <span className="font-bold text-xs text-violet-300">JS</span>
+              <div className={`w-7 h-7 rounded-full flex items-center justify-center ${isVirtual ? "bg-amber-500/20" : "bg-violet-500/20"}`}>
+                <span className={`font-bold text-xs ${isVirtual ? "text-amber-300" : "text-violet-300"}`}>
+                  {isVirtual ? "D" : "R"}
+                </span>
               </div>
               <div className="flex-1 min-w-0">
-                <p className="text-xs font-semibold text-white truncate">Pro Account</p>
-                <p className="text-[10px] text-gray-500 truncate">Live Trading</p>
+                <p className="text-xs font-semibold text-white truncate">{loginid || "Connected"}</p>
+                <p className={`text-[10px] truncate ${isVirtual ? "text-amber-500" : "text-emerald-500"}`}>
+                  {isVirtual ? "Demo / Virtual" : "Live Trading"}
+                </p>
               </div>
             </div>
-            <Link href="/settings">
-              <Button variant="outline" className="w-full h-7 text-[11px] border-white/8 hover:bg-white/8 text-gray-400">
-                Settings
-              </Button>
-            </Link>
+            <button
+              onClick={handleLogout}
+              className="w-full h-7 text-[11px] rounded-lg border border-white/8 hover:bg-red-500/10 hover:border-red-500/30 hover:text-red-400 text-gray-400 transition-all flex items-center justify-center gap-1.5"
+            >
+              <LogOut className="w-3 h-3" />Logout
+            </button>
           </div>
         </div>
       </aside>
@@ -104,13 +119,6 @@ export function Layout({ children }: LayoutProps) {
       {/* Main Content */}
       <main className="flex-1 flex flex-col min-w-0 z-10 relative">
         <header className="h-14 flex items-center justify-between px-5 border-b border-white/5 bg-[#060918]/70 backdrop-blur-md sticky top-0 z-20">
-          <div className="flex items-center gap-3 md:hidden">
-            <Button variant="ghost" size="icon" className="h-8 w-8">
-              <Menu className="w-4 h-4" />
-            </Button>
-            <h1 className="font-bold text-base text-white">Code<span className="text-violet-400">6ixai</span></h1>
-          </div>
-
           <div className="hidden md:flex items-center gap-3 flex-1">
             <div className="relative max-w-sm w-full">
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
@@ -119,6 +127,11 @@ export function Layout({ children }: LayoutProps) {
                 className="pl-8 bg-white/4 border-white/6 rounded-full h-8 text-xs text-gray-300 placeholder:text-gray-600 focus-visible:ring-violet-500/20"
               />
             </div>
+          </div>
+
+          {/* Mobile logo */}
+          <div className="flex items-center gap-2 md:hidden">
+            <h1 className="font-bold text-base text-white">Code<span className="text-violet-400">6ixai</span></h1>
           </div>
 
           <div className="flex items-center gap-3">
@@ -155,5 +168,3 @@ function LiveClock() {
   }, []);
   return <span>{time}</span>;
 }
-
-import { useState, useEffect } from "react";
