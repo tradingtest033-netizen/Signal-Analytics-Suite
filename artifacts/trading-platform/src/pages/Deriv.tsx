@@ -1011,6 +1011,33 @@ export default function DerivPage() {
     return Math.round((below / last.length) * 100);
   }, [edgeTicks, millxBarrier, millxType]);
 
+  // OVER 0 / UNDER 9 dedicated analysis (highest-probability EdgeX trades)
+  const edgeOver0Analysis = useMemo(() => {
+    if (edgeTicks.length < 10) return null;
+    const last50 = edgeTicks.slice(-50);
+    const hits = last50.filter((d: number) => d > 0).length;
+    const pct = Math.round((hits / last50.length) * 100);
+    let streak = 0;
+    for (let i = edgeTicks.length - 1; i >= 0; i--) {
+      if (edgeTicks[i] > 0) streak++; else break;
+    }
+    const digit0Count = last50.filter((d: number) => d === 0).length;
+    return { pct, streak, digit0Count, sample: last50.length };
+  }, [edgeTicks]);
+
+  const edgeUnder9Analysis = useMemo(() => {
+    if (edgeTicks.length < 10) return null;
+    const last50 = edgeTicks.slice(-50);
+    const hits = last50.filter((d: number) => d < 9).length;
+    const pct = Math.round((hits / last50.length) * 100);
+    let streak = 0;
+    for (let i = edgeTicks.length - 1; i >= 0; i--) {
+      if (edgeTicks[i] < 9) streak++; else break;
+    }
+    const digit9Count = last50.filter((d: number) => d === 9).length;
+    return { pct, streak, digit9Count, sample: last50.length };
+  }, [edgeTicks]);
+
   // ScalpX ticks for live digit grid
   const scalpTicks = deriv.tickHistory[scalpSymbol] || [];
   const scalpLastDigit = scalpTicks.length > 0 ? scalpTicks[scalpTicks.length - 1] : null;
@@ -2195,18 +2222,124 @@ export default function DerivPage() {
                 {isAuth && <span className="flex items-center gap-1.5 text-[10px] font-bold text-emerald-400 bg-emerald-400/8 border border-emerald-400/20 px-3 py-1 rounded-full"><span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />LIVE</span>}
               </div>
 
-              {/* Analysis summary */}
-              {edgeTicks.length >= 10 && (
-                <div className="rounded-2xl border border-amber-500/20 bg-amber-500/[0.05] px-4 py-3">
-                  <div className="flex items-center gap-1.5 mb-1">
-                    <Activity size={11} className="text-amber-400" />
-                    <span className="text-[10px] font-bold text-amber-300 uppercase tracking-wider">Analysis</span>
+              {/* OVER 0 / UNDER 9 Analysis */}
+              {(edgeOver0Analysis || edgeUnder9Analysis) ? (
+                <div className="space-y-3">
+                  {/* Header */}
+                  <div className="flex items-center gap-2">
+                    <Brain size={12} className="text-amber-400" />
+                    <span className="text-[10px] font-bold text-amber-300 uppercase tracking-wider">EdgeX Smart Analysis · Last {edgeOver0Analysis?.sample ?? 0} ticks</span>
                   </div>
-                  <p className="text-[11px] text-gray-300">
-                    {edgeConf}% of digits {millxType === "DIGITOVER" ? `above ${millxBarrier}` : `below ${millxBarrier}`} suggests <span className="font-bold" style={{ color: millxType === "DIGITOVER" ? "#fbbf24" : "#60a5fa" }}>{millxType === "DIGITOVER" ? "OVER" : "UNDER"}</span>
-                  </p>
+
+                  {/* Recommendation banner */}
+                  {edgeOver0Analysis && edgeUnder9Analysis && (() => {
+                    const o0 = edgeOver0Analysis.pct;
+                    const u9 = edgeUnder9Analysis.pct;
+                    const bothStrong = o0 >= 88 && u9 >= 88;
+                    const over0Hot   = o0 > u9 || edgeOver0Analysis.streak > edgeUnder9Analysis.streak;
+                    return (
+                      <div className={`rounded-2xl px-4 py-3 border ${bothStrong ? "border-emerald-500/30 bg-emerald-500/[0.07]" : over0Hot ? "border-emerald-500/25 bg-emerald-500/[0.05]" : "border-blue-500/25 bg-blue-500/[0.05]"}`}>
+                        <div className="flex items-center gap-2 mb-1">
+                          <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full ${bothStrong ? "bg-emerald-400/15 text-emerald-300" : over0Hot ? "bg-emerald-400/12 text-emerald-300" : "bg-blue-400/12 text-blue-300"}`}>
+                            {bothStrong ? "✓ BOTH SAFE" : over0Hot ? "▲ OVER 0 FAVOURED" : "▼ UNDER 9 FAVOURED"}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-gray-300 leading-snug">
+                          {bothStrong
+                            ? <>Both <span className="text-emerald-300 font-bold">OVER 0</span> ({o0}%) and <span className="text-blue-300 font-bold">UNDER 9</span> ({u9}%) are running above 88% hit rate — conditions are ideal.</>
+                            : over0Hot
+                              ? <>Digit 0 appeared only <span className="text-white font-bold">{edgeOver0Analysis.digit0Count}×</span> in last {edgeOver0Analysis.sample} ticks — <span className="text-emerald-300 font-bold">OVER 0</span> is the stronger play right now.</>
+                              : <>Digit 9 appeared only <span className="text-white font-bold">{edgeUnder9Analysis.digit9Count}×</span> in last {edgeUnder9Analysis.sample} ticks — <span className="text-blue-300 font-bold">UNDER 9</span> is the stronger play right now.</>
+                          }
+                        </p>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Two confidence cards side by side */}
+                  <div className="grid grid-cols-2 gap-3">
+                    {/* OVER 0 card */}
+                    {edgeOver0Analysis && (
+                      <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.04] p-3 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-1.5">
+                            <ArrowUp size={11} className="text-emerald-400" />
+                            <span className="text-[10px] font-black text-emerald-300">OVER 0</span>
+                          </div>
+                          <span className={`text-xs font-black font-mono ${edgeOver0Analysis.pct >= 88 ? "text-emerald-300" : edgeOver0Analysis.pct >= 82 ? "text-amber-300" : "text-red-400"}`}>{edgeOver0Analysis.pct}%</span>
+                        </div>
+                        <div className="h-2 bg-white/[0.06] rounded-full overflow-hidden">
+                          <div className="h-full rounded-full transition-all duration-700"
+                            style={{ width: `${edgeOver0Analysis.pct}%`, background: edgeOver0Analysis.pct >= 88 ? "linear-gradient(90deg,#10b98160,#34d399)" : edgeOver0Analysis.pct >= 82 ? "linear-gradient(90deg,#f59e0b60,#f59e0b)" : "linear-gradient(90deg,#ef444460,#ef4444)" }} />
+                        </div>
+                        <div className="flex items-center justify-between text-[9px] text-gray-500">
+                          <span>Digit 0: <span className="text-white font-bold">{edgeOver0Analysis.digit0Count}×</span></span>
+                          <span>Streak: <span className="text-emerald-400 font-bold">{edgeOver0Analysis.streak}</span></span>
+                        </div>
+                        <p className="text-[8.5px] text-gray-600 leading-tight">
+                          {edgeOver0Analysis.pct >= 88 ? "Strong — trade OVER 0" : edgeOver0Analysis.pct >= 82 ? "Moderate — watch for 0s" : "Caution — digit 0 running hot"}
+                        </p>
+                      </div>
+                    )}
+
+                    {/* UNDER 9 card */}
+                    {edgeUnder9Analysis && (
+                      <div className="rounded-2xl border border-blue-500/20 bg-blue-500/[0.04] p-3 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-1.5">
+                            <ArrowDown size={11} className="text-blue-400" />
+                            <span className="text-[10px] font-black text-blue-300">UNDER 9</span>
+                          </div>
+                          <span className={`text-xs font-black font-mono ${edgeUnder9Analysis.pct >= 88 ? "text-blue-300" : edgeUnder9Analysis.pct >= 82 ? "text-amber-300" : "text-red-400"}`}>{edgeUnder9Analysis.pct}%</span>
+                        </div>
+                        <div className="h-2 bg-white/[0.06] rounded-full overflow-hidden">
+                          <div className="h-full rounded-full transition-all duration-700"
+                            style={{ width: `${edgeUnder9Analysis.pct}%`, background: edgeUnder9Analysis.pct >= 88 ? "linear-gradient(90deg,#2563eb60,#60a5fa)" : edgeUnder9Analysis.pct >= 82 ? "linear-gradient(90deg,#f59e0b60,#f59e0b)" : "linear-gradient(90deg,#ef444460,#ef4444)" }} />
+                        </div>
+                        <div className="flex items-center justify-between text-[9px] text-gray-500">
+                          <span>Digit 9: <span className="text-white font-bold">{edgeUnder9Analysis.digit9Count}×</span></span>
+                          <span>Streak: <span className="text-blue-400 font-bold">{edgeUnder9Analysis.streak}</span></span>
+                        </div>
+                        <p className="text-[8.5px] text-gray-600 leading-tight">
+                          {edgeUnder9Analysis.pct >= 88 ? "Strong — trade UNDER 9" : edgeUnder9Analysis.pct >= 82 ? "Moderate — watch for 9s" : "Caution — digit 9 running hot"}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-white/[0.06] bg-white/[0.02] px-4 py-3 text-[10px] text-gray-500 text-center">
+                  Collecting ticks… analysis appears after 10 ticks
                 </div>
               )}
+
+              {/* Quick OVER 0 / UNDER 9 trade buttons */}
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  className="rounded-2xl font-black text-[13px] py-3.5 flex flex-col items-center justify-center gap-0.5 transition-all active:scale-[0.97] disabled:opacity-40 border border-emerald-500/30 hover:border-emerald-400/50"
+                  style={{ background: "linear-gradient(135deg,#064e3b,#059669)" }}
+                  onClick={() => { setMillxBarrier("0"); setMillxType("DIGITOVER"); buyDigit(millxSymbol, "DIGITOVER", "0", millxStake); }}
+                  disabled={!isAuth || buying}
+                >
+                  <div className="flex items-center gap-1.5 text-white">
+                    {buying && millxType === "DIGITOVER" && millxBarrier === "0" ? <RefreshCw size={13} className="animate-spin" /> : <ArrowUp size={13} />}
+                    OVER 0
+                  </div>
+                  <span className="text-[9px] text-emerald-300/70 font-normal">Digit 1–9 wins · ~90% rate</span>
+                </button>
+                <button
+                  className="rounded-2xl font-black text-[13px] py-3.5 flex flex-col items-center justify-center gap-0.5 transition-all active:scale-[0.97] disabled:opacity-40 border border-blue-500/30 hover:border-blue-400/50"
+                  style={{ background: "linear-gradient(135deg,#1e3a5f,#2563eb)" }}
+                  onClick={() => { setMillxBarrier("9"); setMillxType("DIGITUNDER"); buyDigit(millxSymbol, "DIGITUNDER", "9", millxStake); }}
+                  disabled={!isAuth || buying}
+                >
+                  <div className="flex items-center gap-1.5 text-white">
+                    {buying && millxType === "DIGITUNDER" && millxBarrier === "9" ? <RefreshCw size={13} className="animate-spin" /> : <ArrowDown size={13} />}
+                    UNDER 9
+                  </div>
+                  <span className="text-[9px] text-blue-300/70 font-normal">Digit 0–8 wins · ~90% rate</span>
+                </button>
+              </div>
 
               {/* Live digit stream */}
               <div className={S.card}>
