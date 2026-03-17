@@ -68,7 +68,7 @@ const GROWTH_RATES = [
 const STRATEGIES = [
   { id: "bouncex", name: "Fusion",    subtitle: "Higher/Lower barrier analysis",   tradetype: "Contract: CALL · PUT", badges: ["Premium", "AI-Powered"], color: "#a78bfa", icon: TrendingUp },
   { id: "shield",  name: "ShieldX",   subtitle: "Smart hedge · dual barrier",       badges: ["Main", "Auto"],          color: "#10b981", icon: Shield },
-  { id: "differs", name: "DiffersX",  subtitle: "Digit Differs · confidence auto",  badges: ["Main", "Auto"],          color: "#e879f9", icon: Minus },
+  { id: "differs", name: "Differs",   subtitle: "Digit Differs · confidence auto",  badges: ["Main", "Auto"],          color: "#e879f9", icon: Minus },
   { id: "snipex",  name: "SnipeX",    subtitle: "Precision digit targeting",        badges: ["Guide", "Video"],        color: "#38bdf8", icon: Zap },
   { id: "edgex",   name: "EdgeX",     subtitle: "Over/Under threshold engine",      badges: ["Guide", "Video"],        color: "#fbbf24", icon: Activity },
   { id: "digitx",  name: "DigitX",    subtitle: "Even/Odd pattern intelligence",    badges: ["Guide"],                 color: "#34d399", icon: CircleDot },
@@ -997,6 +997,80 @@ export default function DerivPage() {
     const freq = last.filter((d: number) => d === parseInt(differsBarrier)).length / last.length;
     return Math.max(5, Math.min(95, Math.round(50 + (0.10 - freq) * 450)));
   }, [differsTicks, differsBarrier]);
+
+  // EdgeX ticks & confidence — % of digits above/below barrier
+  const edgeTicks = deriv.tickHistory[millxSymbol] || [];
+  const edgeLastDigit = edgeTicks.length > 0 ? edgeTicks[edgeTicks.length - 1] : null;
+  const edgeConf = useMemo(() => {
+    if (edgeTicks.length < 10) return 50;
+    const last = edgeTicks.slice(-20);
+    const barrier = parseInt(millxBarrier);
+    const above = last.filter((d: number) => d > barrier).length;
+    const below = last.filter((d: number) => d < barrier).length;
+    if (millxType === "DIGITOVER") return Math.round((above / last.length) * 100);
+    return Math.round((below / last.length) * 100);
+  }, [edgeTicks, millxBarrier, millxType]);
+
+  // ScalpX ticks for live digit grid
+  const scalpTicks = deriv.tickHistory[scalpSymbol] || [];
+  const scalpLastDigit = scalpTicks.length > 0 ? scalpTicks[scalpTicks.length - 1] : null;
+  const scalpConf = useMemo(() => {
+    if (scalpTicks.length < 10) return 50;
+    const last = scalpTicks.slice(-50);
+    const barrier = parseInt(scalpBarrier);
+    if (scalpType === "DIGITMATCH") { const f = last.filter((d: number) => d === barrier).length / last.length; return Math.max(5, Math.min(95, Math.round(f * 500))); }
+    if (scalpType === "DIGITDIFF")  { const f = last.filter((d: number) => d === barrier).length / last.length; return Math.max(5, Math.min(95, Math.round(50 + (0.10 - f) * 450))); }
+    if (scalpType === "DIGITOVER")  { return Math.round(last.filter((d: number) => d > barrier).length / last.length * 100); }
+    if (scalpType === "DIGITUNDER") { return Math.round(last.filter((d: number) => d < barrier).length / last.length * 100); }
+    if (scalpType === "DIGITEVEN")  { return Math.round(last.filter((d: number) => d % 2 === 0).length / last.length * 100); }
+    if (scalpType === "DIGITODD")   { return Math.round(last.filter((d: number) => d % 2 !== 0).length / last.length * 100); }
+    return 50;
+  }, [scalpTicks, scalpBarrier, scalpType]);
+
+  // SnipeX confidence — cold/hot digit rarity
+  const snipexConf = useMemo(() => {
+    if (!tradexSignal || tradexSignal.sampleSize < 5) return 50;
+    const freq = tradexSignal.digitFreq.find((f: DigitFrequency) => f.digit === parseInt(tradexBarrier));
+    if (!freq) return 50;
+    if (tradexType === "DIGITMATCH") return Math.max(5, Math.min(95, Math.round(freq.pct * 5)));
+    return Math.max(5, Math.min(95, Math.round(50 + (10 - freq.pct) * 4)));
+  }, [tradexSignal, tradexBarrier, tradexType]);
+
+  // DigitX confidence — even/odd ratio
+  const digitxConf = useMemo(() => {
+    if (!signal || signal.sampleSize < 5) return 50;
+    if (digitType === "DIGITEVEN") return Math.round(Math.max(5, Math.min(95, signal.evenPct)));
+    if (digitType === "DIGITODD") return Math.round(Math.max(5, Math.min(95, signal.oddPct)));
+    const freq = signal.digitFreq.find((f: DigitFrequency) => f.digit === parseInt(digitBarrier));
+    if (!freq) return 50;
+    if (digitType === "DIGITMATCH") return Math.max(5, Math.min(95, Math.round(freq.pct * 5)));
+    return Math.max(5, Math.min(95, Math.round(50 + (10 - freq.pct) * 4)));
+  }, [signal, digitType, digitBarrier]);
+
+  // AccuX confidence — price stability (low stdev = good for accumulator)
+  const accuxConf = useMemo(() => {
+    const prices = deriv.priceHistory[accumSymbol] || [];
+    if (prices.length < 10) return 50;
+    const last = prices.slice(-30);
+    const mean = last.reduce((a: number, b: number) => a + b, 0) / last.length;
+    const stdev = Math.sqrt(last.reduce((s: number, p: number) => s + (p - mean) ** 2, 0) / last.length);
+    const cv = (stdev / mean) * 100;
+    return Math.max(10, Math.min(90, Math.round(90 - cv * 800)));
+  }, [deriv.priceHistory, accumSymbol]);
+
+  // RiseX confidence — reuse hybridConfidence for HIGHER/LOWER direction
+  const risexConf = hybridConfidence;
+
+  // Nexus confidence — low price volatility = good for NO TOUCH
+  const nexusConf = useMemo(() => {
+    const prices = deriv.priceHistory[nexusMarket] || [];
+    if (prices.length < 10) return 50;
+    const last = prices.slice(-20);
+    const mean = last.reduce((a: number, b: number) => a + b, 0) / last.length;
+    const range = Math.max(...last) - Math.min(...last);
+    const rangeRatio = range / mean * 100;
+    return Math.max(10, Math.min(90, Math.round(85 - rangeRatio * 300)));
+  }, [deriv.priceHistory, nexusMarket]);
 
   const settledPnL   = useMemo(() => deriv.recentTrades.reduce((s, t) => s + (t.profit ?? 0), 0), [deriv.recentTrades]);
   const unrealizedPnL = useMemo(() => deriv.openContracts.reduce((s, c) => s + (c.profit ?? 0), 0), [deriv.openContracts]);
@@ -2093,6 +2167,17 @@ export default function DerivPage() {
                 <MiniPriceChart prices={deriv.priceHistory[tradexSymbol] || []} color="#38bdf8" label="Live Price · SnipeX" />
               </div>
 
+              {/* Confidence bar */}
+              <div className={S.card}>
+                <div className="flex items-center justify-between mb-2">
+                  <span className={S.label}><Activity size={9} />Signal Confidence</span>
+                  <span className="font-mono text-sm font-bold" style={{ color: snipexConf >= 65 ? "#38bdf8" : snipexConf >= 45 ? "#f59e0b" : "#ef4444" }}>{snipexConf}%</span>
+                </div>
+                <div className="h-2.5 bg-white/[0.06] rounded-full overflow-hidden mb-1">
+                  <div className="h-full rounded-full transition-all duration-700" style={{ width: `${snipexConf}%`, background: snipexConf >= 65 ? "linear-gradient(90deg,#0ea5e960,#38bdf8)" : snipexConf >= 45 ? "linear-gradient(90deg,#f59e0b60,#f59e0b)" : "linear-gradient(90deg,#ef444460,#ef4444)" }} />
+                </div>
+                <p className="text-[9px] text-gray-600">{snipexConf >= 65 ? "Strong signal — digit rarity is in your favour" : snipexConf >= 45 ? "Moderate — consider waiting for better odds" : "Weak — digit near baseline frequency"}</p>
+              </div>
               <VolatilityGuide strategyId="snipex" />
               <TradePanel deriv={deriv} fmtCur={fmtCur} showToast={showToast} />
             </div>
@@ -2101,44 +2186,128 @@ export default function DerivPage() {
           {/* ╔══ EDGEX ═════════════════════════════════════════════════════════╗ */}
           {activeStrategy === "edgex" && (
             <div className="p-5 space-y-4 max-w-[520px] mx-auto">
-              <div className="flex items-center gap-3 pt-1">
-                <div className="w-10 h-10 rounded-2xl bg-amber-500/15 flex items-center justify-center"><Activity size={18} className="text-amber-400" /></div>
-                <div><h2 className="text-lg font-bold text-white tracking-tight">EdgeX</h2><p className="text-[10px] text-gray-500">Over/Under threshold engine</p></div>
-              </div>
-              <div className={`${S.card} space-y-3`}>
-                <div>
-                  <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Market</label>
-                  <select className={S.sel} value={millxSymbol} onChange={e => setMillxSymbol(e.target.value)}>
-                    {DIGIT_SYMBOLS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
-                  </select>
+              {/* Header */}
+              <div className="flex items-center justify-between pt-1">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-amber-500/15 flex items-center justify-center"><Activity size={18} className="text-amber-400" /></div>
+                  <div><h2 className="text-lg font-bold text-white tracking-tight">EdgeX</h2><p className="text-[10px] text-gray-500">Over/Under digit threshold</p></div>
                 </div>
+                {isAuth && <span className="flex items-center gap-1.5 text-[10px] font-bold text-emerald-400 bg-emerald-400/8 border border-emerald-400/20 px-3 py-1 rounded-full"><span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />LIVE</span>}
+              </div>
+
+              {/* Analysis summary */}
+              {edgeTicks.length >= 10 && (
+                <div className="rounded-2xl border border-amber-500/20 bg-amber-500/[0.05] px-4 py-3">
+                  <div className="flex items-center gap-1.5 mb-1">
+                    <Activity size={11} className="text-amber-400" />
+                    <span className="text-[10px] font-bold text-amber-300 uppercase tracking-wider">Analysis</span>
+                  </div>
+                  <p className="text-[11px] text-gray-300">
+                    {edgeConf}% of digits {millxType === "DIGITOVER" ? `above ${millxBarrier}` : `below ${millxBarrier}`} suggests <span className="font-bold" style={{ color: millxType === "DIGITOVER" ? "#fbbf24" : "#60a5fa" }}>{millxType === "DIGITOVER" ? "OVER" : "UNDER"}</span>
+                  </p>
+                </div>
+              )}
+
+              {/* Live digit stream */}
+              <div className={S.card}>
+                <p className={S.label}><MousePointerClick size={9} />Live digit stream · tap to set barrier · last {Math.min(20, edgeTicks.length)} ticks</p>
+                <div className="grid grid-cols-5 gap-2 mt-2">
+                  {[0,1,2,3,4,5,6,7,8,9].map(d => {
+                    const last   = edgeTicks.slice(-20);
+                    const cnt    = last.filter((x: number) => x === d).length;
+                    const pct    = last.length > 0 ? Math.round(cnt / last.length * 100) : 0;
+                    const isBarrier = String(d) === millxBarrier;
+                    const isLast    = edgeLastDigit === d;
+                    const isOver    = d > parseInt(millxBarrier);
+                    const isUnder   = d < parseInt(millxBarrier);
+                    return (
+                      <button
+                        key={d}
+                        onClick={() => setMillxBarrier(String(d))}
+                        className={`rounded-xl p-2.5 border text-center transition-all duration-200 cursor-pointer hover:scale-105 active:scale-95 ${
+                          isBarrier ? "border-amber-400/60 bg-amber-500/20 shadow-[0_0_16px_#f59e0b50]"
+                          : isLast ? "border-white/30 bg-white/[0.08]"
+                          : isOver ? "border-emerald-500/20 bg-emerald-500/[0.04]"
+                          : isUnder ? "border-blue-500/20 bg-blue-500/[0.04]"
+                          : "border-white/[0.06] bg-white/[0.02]"
+                        }`}
+                      >
+                        <div className={`text-lg font-black font-mono ${isBarrier ? "text-amber-200" : isLast ? "text-white" : isOver ? "text-emerald-300" : "text-blue-300"}`}>{d}</div>
+                        <div className={`text-[9px] font-bold mt-0.5 ${isBarrier ? "text-amber-400" : isOver ? "text-emerald-500" : "text-blue-500"}`}>{pct}%</div>
+                        <div className="mt-1 h-1 bg-white/[0.06] rounded-full overflow-hidden">
+                          <div className="h-full rounded-full transition-all duration-500" style={{ width: `${Math.min(pct * 4, 100)}%`, background: isBarrier ? "#f59e0b" : isOver ? "#10b981" : "#3b82f6" }} />
+                        </div>
+                        {isLast && <div className="mt-1 flex justify-center"><span className="w-1.5 h-1.5 rounded-full animate-ping bg-white/60" /></div>}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[9px] text-gray-600 mt-2 text-center">
+                  Barrier: <span className="text-amber-400 font-bold">{millxBarrier}</span> · <span className="text-emerald-400">green = OVER region</span> · <span className="text-blue-400">blue = UNDER region</span>
+                  {edgeLastDigit !== null && <> · Last: <span className="text-white font-bold">{edgeLastDigit}</span></>}
+                </p>
+              </div>
+
+              {/* Confidence bar */}
+              <div className={S.card}>
+                <div className="flex items-center justify-between mb-2">
+                  <span className={S.label}><Activity size={9} />Signal Confidence</span>
+                  <span className="font-mono text-sm font-bold" style={{ color: edgeConf >= 65 ? "#10b981" : edgeConf >= 45 ? "#f59e0b" : "#ef4444" }}>{edgeConf}%</span>
+                </div>
+                <div className="h-2.5 bg-white/[0.06] rounded-full overflow-hidden mb-1">
+                  <div className="h-full rounded-full transition-all duration-700"
+                    style={{ width: `${edgeConf}%`, background: edgeConf >= 65 ? "linear-gradient(90deg,#10b98160,#10b981)" : edgeConf >= 45 ? "linear-gradient(90deg,#f59e0b60,#f59e0b)" : "linear-gradient(90deg,#ef444460,#ef4444)" }} />
+                </div>
+                <p className="text-[9px] text-gray-600">{edgeConf >= 65 ? `Strong ${millxType === "DIGITOVER" ? "OVER" : "UNDER"} signal based on last 20 ticks` : edgeConf >= 45 ? "Moderate signal — consider waiting" : "Weak signal — opposite direction may be stronger"}</p>
+              </div>
+
+              {/* EdgeX Settings */}
+              <div className={`${S.card} space-y-3`}>
+                <p className="text-[10px] font-bold text-amber-300 uppercase tracking-wider flex items-center gap-1.5"><Activity size={10} />EdgeX Settings</p>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Direction</label>
-                    <select className={S.sel} value={millxType} onChange={e => setMillxType(e.target.value)}>
-                      <option value="DIGITOVER">Over</option>
-                      <option value="DIGITUNDER">Under</option>
+                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Select Index</label>
+                    <select className={S.sel} value={millxSymbol} onChange={e => setMillxSymbol(e.target.value)}>
+                      {DIGIT_SYMBOLS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
                     </select>
                   </div>
                   <div>
-                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Barrier Digit</label>
+                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Barrier Number</label>
                     <select className={S.sel} value={millxBarrier} onChange={e => setMillxBarrier(e.target.value)}>
                       {Array.from({ length: 10 }, (_, i) => <option key={i} value={String(i)}>{i}</option>)}
                     </select>
                   </div>
                 </div>
                 <div>
-                  <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Stake ($)</label>
-                  <Input className="bg-white/[0.04] border-white/[0.08] text-white h-9 rounded-xl" value={millxStake} onChange={e => setMillxStake(e.target.value)} type="number" min={0.35} step={0.35} />
+                  <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Stake Amount ($)</label>
+                  <div className="flex items-center gap-2">
+                    <Input className="bg-white/[0.04] border-white/[0.08] text-white h-9 rounded-xl flex-1" value={millxStake} onChange={e => setMillxStake(e.target.value)} type="number" min={0.35} step={0.35} />
+                    {[1,2,5,10].map(v => (
+                      <button key={v} onClick={() => setMillxStake(String(v))} className={`text-[10px] font-bold px-3 h-9 rounded-xl border transition-all ${parseFloat(millxStake) === v ? "bg-amber-500/20 text-amber-300 border-amber-500/40" : "bg-white/[0.04] text-gray-400 border-white/[0.07] hover:border-amber-500/30"}`}>${v}</button>
+                    ))}
+                  </div>
+                  <p className="text-[9px] text-gray-600 mt-1">Current stake: ${parseFloat(millxStake).toFixed(2)}</p>
                 </div>
-                <button className={`${S.btn} bg-amber-500 hover:bg-amber-400 text-black font-bold`} onClick={() => buyDigit(millxSymbol, millxType, millxBarrier, millxStake)} disabled={!isAuth || buying}>
-                  {buying ? <RefreshCw size={14} className="animate-spin" /> : <Play size={14} />}Place {millxType === "DIGITOVER" ? "OVER" : "UNDER"} Trade
-                </button>
               </div>
 
-              {/* Price Chart */}
-              <div className={S.card}>
-                <MiniPriceChart prices={deriv.priceHistory[millxSymbol] || []} color="#fbbf24" label="Live Price · EdgeX" />
+              {/* Manual OVER / UNDER buttons */}
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  className={`${S.btn} text-white font-bold text-sm`}
+                  style={{ background: "linear-gradient(135deg,#059669,#10b981)", paddingTop: "12px", paddingBottom: "12px" }}
+                  onClick={() => { setMillxType("DIGITOVER"); buyDigit(millxSymbol, "DIGITOVER", millxBarrier, millxStake); }}
+                  disabled={!isAuth || buying}>
+                  {buying && millxType === "DIGITOVER" ? <RefreshCw size={14} className="animate-spin" /> : <ArrowUp size={14} />}
+                  OVER {millxBarrier}
+                </button>
+                <button
+                  className={`${S.btn} text-white font-bold text-sm`}
+                  style={{ background: "linear-gradient(135deg,#2563eb,#3b82f6)", paddingTop: "12px", paddingBottom: "12px" }}
+                  onClick={() => { setMillxType("DIGITUNDER"); buyDigit(millxSymbol, "DIGITUNDER", millxBarrier, millxStake); }}
+                  disabled={!isAuth || buying}>
+                  {buying && millxType === "DIGITUNDER" ? <RefreshCw size={14} className="animate-spin" /> : <ArrowDown size={14} />}
+                  UNDER {millxBarrier}
+                </button>
               </div>
 
               <VolatilityGuide strategyId="edgex" />
@@ -2208,6 +2377,17 @@ export default function DerivPage() {
                 <MiniPriceChart prices={deriv.priceHistory[digitSymbol] || []} color="#34d399" label="Live Price · DigitX" />
               </div>
 
+              {/* Confidence bar */}
+              <div className={S.card}>
+                <div className="flex items-center justify-between mb-2">
+                  <span className={S.label}><Activity size={9} />Signal Confidence</span>
+                  <span className="font-mono text-sm font-bold" style={{ color: digitxConf >= 65 ? "#34d399" : digitxConf >= 45 ? "#f59e0b" : "#ef4444" }}>{digitxConf}%</span>
+                </div>
+                <div className="h-2.5 bg-white/[0.06] rounded-full overflow-hidden mb-1">
+                  <div className="h-full rounded-full transition-all duration-700" style={{ width: `${digitxConf}%`, background: digitxConf >= 65 ? "linear-gradient(90deg,#10b98160,#34d399)" : digitxConf >= 45 ? "linear-gradient(90deg,#f59e0b60,#f59e0b)" : "linear-gradient(90deg,#ef444460,#ef4444)" }} />
+                </div>
+                <p className="text-[9px] text-gray-600">{digitxConf >= 65 ? "Strong even/odd imbalance detected" : digitxConf >= 45 ? "Moderate pattern — watch recent digits" : "Balanced distribution — signal unclear"}</p>
+              </div>
               <VolatilityGuide strategyId="digitx" />
               <TradePanel deriv={deriv} fmtCur={fmtCur} showToast={showToast} />
             </div>
@@ -2249,6 +2429,17 @@ export default function DerivPage() {
                 <MiniPriceChart prices={deriv.priceHistory[accumSymbol] || []} color="#c084fc" label="Live Price · AccuX" />
               </div>
 
+              {/* Confidence bar */}
+              <div className={S.card}>
+                <div className="flex items-center justify-between mb-2">
+                  <span className={S.label}><Activity size={9} />Market Stability</span>
+                  <span className="font-mono text-sm font-bold" style={{ color: accuxConf >= 65 ? "#c084fc" : accuxConf >= 45 ? "#f59e0b" : "#ef4444" }}>{accuxConf}%</span>
+                </div>
+                <div className="h-2.5 bg-white/[0.06] rounded-full overflow-hidden mb-1">
+                  <div className="h-full rounded-full transition-all duration-700" style={{ width: `${accuxConf}%`, background: accuxConf >= 65 ? "linear-gradient(90deg,#a855f760,#c084fc)" : accuxConf >= 45 ? "linear-gradient(90deg,#f59e0b60,#f59e0b)" : "linear-gradient(90deg,#ef444460,#ef4444)" }} />
+                </div>
+                <p className="text-[9px] text-gray-600">{accuxConf >= 65 ? "Low volatility — safe for accumulator growth" : accuxConf >= 45 ? "Moderate volatility — use lower growth rates" : "High volatility — risk of early knock-out"}</p>
+              </div>
               <VolatilityGuide strategyId="accux" />
               <TradePanel deriv={deriv} fmtCur={fmtCur} showToast={showToast} />
             </div>
@@ -2320,6 +2511,17 @@ export default function DerivPage() {
                 <MiniPriceChart prices={deriv.priceHistory[hybridMarket] || []} color="#f472b6" label="Live Price · RiseX" />
               </div>
 
+              {/* Confidence bar */}
+              <div className={S.card}>
+                <div className="flex items-center justify-between mb-2">
+                  <span className={S.label}><Activity size={9} />Signal Confidence</span>
+                  <span className="font-mono text-sm font-bold" style={{ color: risexConf >= 65 ? "#f472b6" : risexConf >= 45 ? "#f59e0b" : "#ef4444" }}>{risexConf.toFixed(0)}%</span>
+                </div>
+                <div className="h-2.5 bg-white/[0.06] rounded-full overflow-hidden mb-1">
+                  <div className="h-full rounded-full transition-all duration-700" style={{ width: `${risexConf}%`, background: risexConf >= 65 ? "linear-gradient(90deg,#ec489960,#f472b6)" : risexConf >= 45 ? "linear-gradient(90deg,#f59e0b60,#f59e0b)" : "linear-gradient(90deg,#ef444460,#ef4444)" }} />
+                </div>
+                <p className="text-[9px] text-gray-600">{risexConf >= 65 ? "Clear directional momentum — good for Rise/Fall" : risexConf >= 45 ? "Mixed signals — trade smaller sizes" : "No clear direction — consider sitting out"}</p>
+              </div>
               <VolatilityGuide strategyId="risex" />
               <TradePanel deriv={deriv} fmtCur={fmtCur} showToast={showToast} />
             </div>
@@ -2402,6 +2604,17 @@ export default function DerivPage() {
                 </button>
               </div>
 
+              {/* Confidence bar */}
+              <div className={S.card}>
+                <div className="flex items-center justify-between mb-2">
+                  <span className={S.label}><Activity size={9} />Market Stability</span>
+                  <span className="font-mono text-sm font-bold" style={{ color: nexusConf >= 65 ? "#22d3ee" : nexusConf >= 45 ? "#f59e0b" : "#ef4444" }}>{nexusConf}%</span>
+                </div>
+                <div className="h-2.5 bg-white/[0.06] rounded-full overflow-hidden mb-1">
+                  <div className="h-full rounded-full transition-all duration-700" style={{ width: `${nexusConf}%`, background: nexusConf >= 65 ? "linear-gradient(90deg,#06b6d460,#22d3ee)" : nexusConf >= 45 ? "linear-gradient(90deg,#f59e0b60,#f59e0b)" : "linear-gradient(90deg,#ef444460,#ef4444)" }} />
+                </div>
+                <p className="text-[9px] text-gray-600">{nexusConf >= 65 ? "Stable market — favours NO TOUCH strategy" : nexusConf >= 45 ? "Moderate range — use wider barriers" : "High price range — increased TOUCH risk"}</p>
+              </div>
               <VolatilityGuide strategyId="nexus" />
               <TradePanel deriv={deriv} fmtCur={fmtCur} showToast={showToast} />
             </div>
@@ -2569,6 +2782,53 @@ export default function DerivPage() {
                 <MiniPriceChart prices={deriv.priceHistory[scalpSymbol] || []} color="#f97316" label="Live Price · ScalpX" />
               </div>
 
+              {/* Live digit grid */}
+              <div className={S.card}>
+                <div className="flex items-center justify-between mb-2">
+                  <p className={S.label}><MousePointerClick size={9} />Live digit stream · tap to set barrier · last {Math.min(50, scalpTicks.length)} ticks</p>
+                </div>
+                <div className="grid grid-cols-5 gap-2">
+                  {[0,1,2,3,4,5,6,7,8,9].map(d => {
+                    const last      = scalpTicks.slice(-50);
+                    const cnt       = last.filter((x: number) => x === d).length;
+                    const pct       = last.length > 0 ? Math.round(cnt / last.length * 100) : 0;
+                    const isBarrier = String(d) === scalpBarrier && ["DIGITMATCH","DIGITDIFF","DIGITOVER","DIGITUNDER"].includes(scalpType);
+                    const isLast    = scalpLastDigit === d;
+                    return (
+                      <button key={d}
+                        onClick={() => { setScalpBarrier(String(d)); }}
+                        className={`rounded-xl p-2.5 border text-center transition-all duration-200 cursor-pointer hover:scale-105 active:scale-95 ${
+                          isBarrier ? "border-orange-400/60 bg-orange-500/20 shadow-[0_0_16px_#f9731650]"
+                          : isLast ? "border-white/30 bg-white/[0.08]"
+                          : "border-white/[0.06] bg-white/[0.02] hover:border-orange-500/30"}`}>
+                        <div className={`text-lg font-black font-mono ${isBarrier ? "text-orange-200" : isLast ? "text-white" : "text-gray-300"}`}>{d}</div>
+                        <div className={`text-[9px] font-bold mt-0.5 ${isBarrier ? "text-orange-400" : isLast ? "text-gray-400" : "text-gray-600"}`}>{pct}%</div>
+                        <div className="mt-1 h-1 bg-white/[0.06] rounded-full overflow-hidden">
+                          <div className="h-full rounded-full transition-all duration-500" style={{ width: `${Math.min(pct * 4, 100)}%`, background: isBarrier ? "#f97316" : isLast ? "#d1d5db" : "#4b5563" }} />
+                        </div>
+                        {isLast && <div className="mt-1 flex justify-center"><span className="w-1.5 h-1.5 rounded-full animate-ping bg-white/60" /></div>}
+                      </button>
+                    );
+                  })}
+                </div>
+                {scalpLastDigit !== null && (
+                  <p className="text-[9px] text-gray-600 mt-2 text-center">Last digit: <span className="text-white font-bold">{scalpLastDigit}</span>{["DIGITMATCH","DIGITDIFF","DIGITOVER","DIGITUNDER"].includes(scalpType) && <> · Selected barrier: <span className="text-orange-400 font-bold">{scalpBarrier}</span></>}</p>
+                )}
+              </div>
+
+              {/* Confidence bar */}
+              <div className={S.card}>
+                <div className="flex items-center justify-between mb-2">
+                  <span className={S.label}><Activity size={9} />Signal Confidence</span>
+                  <span className="font-mono text-sm font-bold" style={{ color: scalpConf >= 60 ? "#10b981" : scalpConf >= 40 ? "#f59e0b" : "#ef4444" }}>{scalpConf}%</span>
+                </div>
+                <div className="h-2.5 bg-white/[0.06] rounded-full overflow-hidden mb-1">
+                  <div className="h-full rounded-full transition-all duration-700"
+                    style={{ width: `${scalpConf}%`, background: scalpConf >= 60 ? "linear-gradient(90deg,#10b98160,#10b981)" : scalpConf >= 40 ? "linear-gradient(90deg,#f59e0b60,#f59e0b)" : "linear-gradient(90deg,#ef444460,#ef4444)" }} />
+                </div>
+                <p className="text-[9px] text-gray-600">{scalpConf >= 60 ? "Good signal — conditions favour your setup" : scalpConf >= 40 ? "Moderate — consider adjusting barrier" : "Weak signal — digit pattern not aligned"}</p>
+              </div>
+
               {/* Config */}
               <div className={`${S.card} space-y-3`}>
                 <div className="grid grid-cols-2 gap-3">
@@ -2673,14 +2933,14 @@ export default function DerivPage() {
               <div className="flex items-center justify-between pt-1">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-2xl bg-fuchsia-500/15 flex items-center justify-center"><Minus size={18} className="text-fuchsia-400" /></div>
-                  <div><h2 className="text-lg font-bold text-white tracking-tight">DiffersX</h2><p className="text-[10px] text-gray-500">Digit Differs · confidence-driven auto trader</p></div>
+                  <div><h2 className="text-lg font-bold text-white tracking-tight">Differs</h2><p className="text-[10px] text-gray-500">Digit Differs · confidence-driven auto trader</p></div>
                 </div>
                 {isAuth && <span className="flex items-center gap-1.5 text-[10px] font-bold text-emerald-400 bg-emerald-400/8 border border-emerald-400/20 px-3 py-1 rounded-full"><span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />LIVE</span>}
               </div>
 
               {/* Price chart */}
               <div className={S.card}>
-                <MiniPriceChart prices={deriv.priceHistory[differsSymbol] || []} color="#e879f9" label="Live Price · DiffersX" />
+                <MiniPriceChart prices={deriv.priceHistory[differsSymbol] || []} color="#e879f9" label="Live Price · Differs" />
               </div>
 
               {/* Market + Barrier */}
@@ -2761,41 +3021,33 @@ export default function DerivPage() {
                 <div className="text-[8px] text-gray-600">{differsConf >= 75 ? `Digit ${differsBarrier} is rare — strong DIFFERS edge` : differsConf >= 55 ? "Moderate signal — proceed with caution" : "Digit appearing often — lower edge"}</div>
               </div>
 
-              {/* ── TRADE BUTTONS ── */}
-              {/* Manual + 3x Sequential */}
-              <div className="grid grid-cols-2 gap-2">
-                <button className={`${S.btn} text-white`} style={{ background: "linear-gradient(135deg,#a21caf,#7c3aed)" }}
-                  onClick={async () => {
-                    if (!isAuth || riskStopped) return;
-                    const r = await deriv.buyContract({ contract_type: "DIGITDIFF", symbol: differsSymbol, duration: 1, duration_unit: "t", amount: parseFloat(differsStake)||1, basis: "stake", currency: deriv.balance?.currency||"USD", barrier: differsBarrier }, parseFloat(differsStake)||1);
-                    if (r) showToast(`DIFFERS placed · Digit ${differsBarrier} · #${r.contract_id}`);
-                  }} disabled={!isAuth}>
-                  <Minus size={13} />Place DIFFERS · D{differsBarrier}
-                </button>
-                <button className={`${S.btn} text-white`} style={{ background: "linear-gradient(135deg,#db2777,#9d174d)" }}
-                  onClick={() => runDiffers(3, differsBarrier, "selected")} disabled={!isAuth || differsAutoRunning}>
-                  {differsAutoRunning && differsAutoMode === "selected" ? <RefreshCw size={13} className="animate-spin" /> : <Repeat2 size={13} />}3x Sequential
-                </button>
-              </div>
-
-              {/* 5x Sequential (full width) */}
-              <button className={`${S.btn} text-white`} style={{ background: "linear-gradient(135deg,#be185d,#6d28d9)" }}
-                onClick={() => runDiffers(5, differsBarrier, "selected")} disabled={!isAuth || differsAutoRunning}>
-                {differsAutoRunning ? <RefreshCw size={14} className="animate-spin" /> : <Repeat2 size={14} />}5x Sequential DIFFERS · Digit {differsBarrier}
+              {/* ── Trade Buttons ── */}
+              {/* Manual Place (full width) */}
+              <button className={`${S.btn} text-white`} style={{ background: "linear-gradient(135deg,#a21caf,#7c3aed)", paddingTop: "11px", paddingBottom: "11px" }}
+                onClick={async () => {
+                  if (!isAuth || riskStopped) return;
+                  const r = await deriv.buyContract({ contract_type: "DIGITDIFF", symbol: differsSymbol, duration: 1, duration_unit: "t", amount: parseFloat(differsStake)||1, basis: "stake", currency: deriv.balance?.currency||"USD", barrier: differsBarrier }, parseFloat(differsStake)||1);
+                  if (r) showToast(`DIFFERS placed · Digit ${differsBarrier} · #${r.contract_id}`);
+                }} disabled={!isAuth}>
+                <Minus size={14} />Place DIFFERS · Digit {differsBarrier}
               </button>
 
-              {/* Random + Intelligent (half/half) */}
-              <div className="grid grid-cols-2 gap-2">
-                <button className={`${S.btn} text-white`} style={{ background: "linear-gradient(135deg,#1d4ed8,#3b82f6)" }}
-                  onClick={() => runDiffers(differsAutoCount, undefined, "random")} disabled={!isAuth || differsAutoRunning}>
-                  <Shuffle size={13} />Auto Random
+              {/* Auto trade row: 3x / 5x / Intelligent */}
+              <div className="grid grid-cols-3 gap-2">
+                <button className={`${S.btn} text-white`} style={{ background: differsAutoRunning ? "#374151" : "linear-gradient(135deg,#6d28d9,#7c3aed)" }}
+                  onClick={() => runDiffers(3, differsBarrier, "selected")} disabled={!isAuth || differsAutoRunning}>
+                  <Repeat2 size={12} />3x Auto
                 </button>
-                <button className={`${S.btn} text-white`} style={{ background: "linear-gradient(135deg,#7c3aed,#4f46e5)" }}
+                <button className={`${S.btn} text-white`} style={{ background: differsAutoRunning ? "#374151" : "linear-gradient(135deg,#be185d,#9d174d)" }}
+                  onClick={() => runDiffers(5, differsBarrier, "selected")} disabled={!isAuth || differsAutoRunning}>
+                  <Repeat2 size={12} />5x Auto
+                </button>
+                <button className={`${S.btn} text-white`} style={{ background: differsAutoRunning ? "#374151" : "linear-gradient(135deg,#4f46e5,#2563eb)" }}
                   onClick={() => runDiffers(differsAutoCount, undefined, "intelligent")} disabled={!isAuth || differsAutoRunning}>
-                  <Brain size={13} />Auto Intelligent
+                  <Brain size={12} />Smart
                 </button>
               </div>
-              <p className="text-[9px] text-gray-600 -mt-1 text-center">Intelligent: scans last 5 ticks → picks lowest-freq digit automatically</p>
+              <p className="text-[9px] text-gray-600 -mt-1 text-center">Smart mode scans last 5 ticks and picks the least-frequent digit automatically</p>
 
               {/* BURST MODE */}
               <button className={`${S.btn} text-white`}
@@ -2803,83 +3055,40 @@ export default function DerivPage() {
                 onClick={() => { if (differsBurstRunning) { differsBurstStopRef.current = true; setDiffersBurstRunning(false); } else runDiffersBurst(); }}
                 disabled={!isAuth}>
                 {differsBurstRunning
-                  ? <><StopCircle size={14} />STOP BURST {differsBurstCooldown > 0 ? `· Cooldown ${differsBurstCooldown}s` : "· Trading…"}</>
-                  : <><Flame size={14} />🤖 AI AUTO TRADE · BURST MODE</>}
-              </button>
-              {differsBurstRunning && <p className="text-[9px] text-fuchsia-400 text-center -mt-1">BURST: 2 trades → 30s cooldown → repeat · Intelligent digit</p>}
-
-              {/* INSTANT AUTO TRADE */}
-              <div className="rounded-2xl border border-orange-500/30 bg-orange-500/[0.06] p-3 space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Zap size={13} className="text-orange-400" />
-                    <span className="text-[11px] font-bold text-orange-300">Intelligent DIFFERS</span>
-                    <span className="text-[8px] text-orange-400 bg-orange-500/15 border border-orange-500/25 px-1.5 py-px rounded font-bold">AUTO</span>
-                  </div>
-                  <button onClick={() => setDiffersIntelligentToggle(v => !v)}
-                    className={`text-[9px] font-bold px-3 py-1 rounded-lg border transition-all ${differsIntelligentToggle ? "bg-orange-500/20 text-orange-300 border-orange-500/40" : "bg-white/[0.04] text-gray-500 border-white/[0.08]"}`}>
-                    {differsIntelligentToggle ? "ON" : "OFF"}
-                  </button>
-                </div>
-                <button
-                  className={`${S.btn} text-white w-full`}
-                  style={{ background: differsInstantActive ? "#374151" : "linear-gradient(135deg,#f59e0b,#d97706)" }}
-                  onClick={startInstantAuto}
-                  disabled={!isAuth || !differsIntelligentToggle}>
-                  <Zap size={14} />{differsInstantActive ? "⏹ Stop Instant Auto" : "⚡ INSTANT AUTO TRADE"}
-                </button>
-                <p className="text-[9px] text-gray-500">Requires Intelligent toggle ON · Fires instantly when recommended digit changes · 1 tick per trade</p>
-              </div>
-
-              {/* Accelerate toggle */}
-              <button
-                onClick={() => setDiffersAccelerate(v => !v)}
-                className={`${S.btn} w-full transition-all ${differsAccelerate ? "text-white border-amber-500/40" : "text-gray-400"}`}
-                style={differsAccelerate ? { background: "linear-gradient(90deg,#92400e,#78350f)" } : { background: "transparent", border: "1px solid rgba(255,255,255,0.08)" }}>
-                <Zap size={12} />⚡ Accelerate 2.5x {differsAccelerate ? "· ACTIVE" : "· OFF"}
+                  ? <><StopCircle size={14} />{differsBurstCooldown > 0 ? `Cooldown ${differsBurstCooldown}s…` : "Stop Burst"}</>
+                  : <><Flame size={14} />Burst Mode · AI Auto Trade</>}
               </button>
 
-              {/* Auto Trade Config row */}
+              {/* Auto settings + results (compact) */}
               <div className={`${S.card} space-y-3`}>
-                <div className="flex items-center gap-1.5 mb-1"><Bot size={12} className="text-fuchsia-400" /><span className="text-xs font-bold text-white">Auto Trade Settings</span></div>
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5"><Bot size={11} className="text-fuchsia-400" /><span className="text-[11px] font-bold text-white">Auto Settings</span></div>
+                  {differsAutoRunning && (
+                    <button className="text-[9px] text-red-400 font-bold flex items-center gap-1" onClick={() => { differsStopRef.current = true; setDiffersAutoRunning(false); }}>
+                      <StopCircle size={10} />Stop
+                    </button>
+                  )}
+                </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1">Min Confidence</label>
-                    <select className="bg-white/[0.04] border border-white/[0.07] rounded-lg px-2 py-1.5 text-[11px] text-white focus:outline-none w-full" value={differsAutoMinConf} onChange={e => setDiffersAutoMinConf(Number(e.target.value))}>
-                      {[50,55,60,65,70,75,80].map(v => <option key={v} value={v}>{v}%</option>)}
-                    </select>
-                  </div>
-                  <div>
                     <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1">Trade Count</label>
-                    <select className="bg-white/[0.04] border border-white/[0.07] rounded-lg px-2 py-1.5 text-[11px] text-white focus:outline-none w-full" value={differsAutoCount} onChange={e => setDiffersAutoCount(Number(e.target.value))}>
+                    <select className={S.sel} value={differsAutoCount} onChange={e => setDiffersAutoCount(Number(e.target.value))}>
                       {[1,2,3,5,7,10,15,20].map(v => <option key={v} value={v}>{v} trade{v > 1 ? "s" : ""}</option>)}
                     </select>
                   </div>
+                  <div>
+                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1">Min Confidence</label>
+                    <select className={S.sel} value={differsAutoMinConf} onChange={e => setDiffersAutoMinConf(Number(e.target.value))}>
+                      {[50,55,60,65,70,75,80].map(v => <option key={v} value={v}>{v}%</option>)}
+                    </select>
+                  </div>
                 </div>
-
+                {differsAutoRunning && <p className="text-[9px] text-fuchsia-400 animate-pulse">● Running {differsAutoMode} mode…</p>}
                 {(differsResults.won + differsResults.lost) > 0 && (
                   <div className="grid grid-cols-3 gap-2 text-center">
-                    <div className="bg-white/[0.03] rounded-xl p-2 border border-emerald-500/15">
-                      <div className="text-[8px] text-gray-600 mb-0.5">Won</div>
-                      <div className="font-mono text-sm font-bold text-emerald-400">{differsResults.won}</div>
-                    </div>
-                    <div className="bg-white/[0.03] rounded-xl p-2 border border-red-500/15">
-                      <div className="text-[8px] text-gray-600 mb-0.5">Lost</div>
-                      <div className="font-mono text-sm font-bold text-red-400">{differsResults.lost}</div>
-                    </div>
-                    <div className={`bg-white/[0.03] rounded-xl p-2 border ${differsResults.pnl >= 0 ? "border-emerald-500/15" : "border-red-500/15"}`}>
-                      <div className="text-[8px] text-gray-600 mb-0.5">P&L</div>
-                      <div className={`font-mono text-sm font-bold ${differsResults.pnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>{fmtCur(differsResults.pnl)}</div>
-                    </div>
-                  </div>
-                )}
-
-                {differsAutoRunning && (
-                  <div className="flex items-center justify-between text-[9px]">
-                    <span className="text-fuchsia-400 animate-pulse">● Running {differsAutoMode} mode…</span>
-                    <button className="text-red-400 font-bold flex items-center gap-1" onClick={() => { differsStopRef.current = true; setDiffersAutoRunning(false); }}>
-                      <StopCircle size={11} />Stop
-                    </button>
+                    <div className="bg-white/[0.03] rounded-xl p-2 border border-emerald-500/15"><div className="text-[8px] text-gray-600 mb-0.5">Won</div><div className="font-mono text-sm font-bold text-emerald-400">{differsResults.won}</div></div>
+                    <div className="bg-white/[0.03] rounded-xl p-2 border border-red-500/15"><div className="text-[8px] text-gray-600 mb-0.5">Lost</div><div className="font-mono text-sm font-bold text-red-400">{differsResults.lost}</div></div>
+                    <div className={`bg-white/[0.03] rounded-xl p-2 border ${differsResults.pnl >= 0 ? "border-emerald-500/15" : "border-red-500/15"}`}><div className="text-[8px] text-gray-600 mb-0.5">P&L</div><div className={`font-mono text-sm font-bold ${differsResults.pnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>{fmtCur(differsResults.pnl)}</div></div>
                   </div>
                 )}
               </div>
