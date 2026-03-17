@@ -2341,75 +2341,56 @@ export default function DerivPage() {
                 </button>
               </div>
 
-              {/* Live digit stream */}
+              {/* Live digit stream — OVER 0 (1-9 green) / UNDER 9 (0-8 blue) / last digit pulse */}
               <div className={S.card}>
-                <p className={S.label}><MousePointerClick size={9} />Live digit stream · tap to set barrier · last {Math.min(20, edgeTicks.length)} ticks</p>
+                <p className={S.label}><Activity size={9} />Live digit stream · last {Math.min(50, edgeTicks.length)} ticks · green = OVER 0 wins · blue = UNDER 9 wins</p>
                 <div className="grid grid-cols-5 gap-2 mt-2">
                   {[0,1,2,3,4,5,6,7,8,9].map(d => {
-                    const last   = edgeTicks.slice(-20);
-                    const cnt    = last.filter((x: number) => x === d).length;
-                    const pct    = last.length > 0 ? Math.round(cnt / last.length * 100) : 0;
-                    const isBarrier = String(d) === millxBarrier;
-                    const isLast    = edgeLastDigit === d;
-                    const isOver    = d > parseInt(millxBarrier);
-                    const isUnder   = d < parseInt(millxBarrier);
+                    const last = edgeTicks.slice(-50);
+                    const cnt  = last.filter((x: number) => x === d).length;
+                    const pct  = last.length > 0 ? Math.round(cnt / last.length * 100) : 0;
+                    const isLast = edgeLastDigit === d;
+                    const isZero = d === 0;
+                    const isNine = d === 9;
                     return (
-                      <button
+                      <div
                         key={d}
-                        onClick={() => setMillxBarrier(String(d))}
-                        className={`rounded-xl p-2.5 border text-center transition-all duration-200 cursor-pointer hover:scale-105 active:scale-95 ${
-                          isBarrier ? "border-amber-400/60 bg-amber-500/20 shadow-[0_0_16px_#f59e0b50]"
-                          : isLast ? "border-white/30 bg-white/[0.08]"
-                          : isOver ? "border-emerald-500/20 bg-emerald-500/[0.04]"
-                          : isUnder ? "border-blue-500/20 bg-blue-500/[0.04]"
-                          : "border-white/[0.06] bg-white/[0.02]"
+                        className={`rounded-xl p-2.5 border text-center transition-all duration-200 ${
+                          isLast
+                            ? "border-white/50 bg-white/[0.12] shadow-[0_0_14px_#ffffff30]"
+                            : isZero ? "border-red-500/30 bg-red-500/[0.06]"
+                            : isNine ? "border-orange-500/30 bg-orange-500/[0.06]"
+                            : "border-emerald-500/20 bg-emerald-500/[0.04]"
                         }`}
                       >
-                        <div className={`text-lg font-black font-mono ${isBarrier ? "text-amber-200" : isLast ? "text-white" : isOver ? "text-emerald-300" : "text-blue-300"}`}>{d}</div>
-                        <div className={`text-[9px] font-bold mt-0.5 ${isBarrier ? "text-amber-400" : isOver ? "text-emerald-500" : "text-blue-500"}`}>{pct}%</div>
+                        <div className={`text-lg font-black font-mono ${
+                          isLast ? "text-white" : isZero ? "text-red-400" : isNine ? "text-orange-400" : "text-emerald-300"
+                        }`}>{d}</div>
+                        <div className={`text-[9px] font-bold mt-0.5 ${isZero ? "text-red-500" : isNine ? "text-orange-500" : "text-emerald-500"}`}>{pct}%</div>
                         <div className="mt-1 h-1 bg-white/[0.06] rounded-full overflow-hidden">
-                          <div className="h-full rounded-full transition-all duration-500" style={{ width: `${Math.min(pct * 4, 100)}%`, background: isBarrier ? "#f59e0b" : isOver ? "#10b981" : "#3b82f6" }} />
+                          <div className="h-full rounded-full transition-all duration-500" style={{ width: `${Math.min(pct * 4, 100)}%`, background: isZero ? "#ef4444" : isNine ? "#f97316" : "#10b981" }} />
                         </div>
-                        {isLast && <div className="mt-1 flex justify-center"><span className="w-1.5 h-1.5 rounded-full animate-ping bg-white/60" /></div>}
-                      </button>
+                        {isLast && <div className="mt-1 flex justify-center"><span className="w-1.5 h-1.5 rounded-full animate-ping bg-white/70" /></div>}
+                        {isZero && <div className="text-[7px] text-red-400 font-bold mt-0.5">KILL O0</div>}
+                        {isNine && <div className="text-[7px] text-orange-400 font-bold mt-0.5">KILL U9</div>}
+                      </div>
                     );
                   })}
                 </div>
                 <p className="text-[9px] text-gray-600 mt-2 text-center">
-                  Barrier: <span className="text-amber-400 font-bold">{millxBarrier}</span> · <span className="text-emerald-400">green = OVER region</span> · <span className="text-blue-400">blue = UNDER region</span>
+                  <span className="text-emerald-400">Digits 1–9 win OVER 0</span> · <span className="text-red-400">0 kills OVER 0</span> · <span className="text-orange-400">9 kills UNDER 9</span>
                   {edgeLastDigit !== null && <> · Last: <span className="text-white font-bold">{edgeLastDigit}</span></>}
                 </p>
               </div>
 
-              {/* Confidence bar */}
-              <div className={S.card}>
-                <div className="flex items-center justify-between mb-2">
-                  <span className={S.label}><Activity size={9} />Signal Confidence</span>
-                  <span className="font-mono text-sm font-bold" style={{ color: edgeConf >= 65 ? "#10b981" : edgeConf >= 45 ? "#f59e0b" : "#ef4444" }}>{edgeConf}%</span>
-                </div>
-                <div className="h-2.5 bg-white/[0.06] rounded-full overflow-hidden mb-1">
-                  <div className="h-full rounded-full transition-all duration-700"
-                    style={{ width: `${edgeConf}%`, background: edgeConf >= 65 ? "linear-gradient(90deg,#10b98160,#10b981)" : edgeConf >= 45 ? "linear-gradient(90deg,#f59e0b60,#f59e0b)" : "linear-gradient(90deg,#ef444460,#ef4444)" }} />
-                </div>
-                <p className="text-[9px] text-gray-600">{edgeConf >= 65 ? `Strong ${millxType === "DIGITOVER" ? "OVER" : "UNDER"} signal based on last 20 ticks` : edgeConf >= 45 ? "Moderate signal — consider waiting" : "Weak signal — opposite direction may be stronger"}</p>
-              </div>
-
-              {/* EdgeX Settings */}
+              {/* Settings — index + stake only */}
               <div className={`${S.card} space-y-3`}>
                 <p className="text-[10px] font-bold text-amber-300 uppercase tracking-wider flex items-center gap-1.5"><Activity size={10} />EdgeX Settings</p>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Select Index</label>
-                    <select className={S.sel} value={millxSymbol} onChange={e => setMillxSymbol(e.target.value)}>
-                      {DIGIT_SYMBOLS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Barrier Number</label>
-                    <select className={S.sel} value={millxBarrier} onChange={e => setMillxBarrier(e.target.value)}>
-                      {Array.from({ length: 10 }, (_, i) => <option key={i} value={String(i)}>{i}</option>)}
-                    </select>
-                  </div>
+                <div>
+                  <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Select Index</label>
+                  <select className={S.sel} value={millxSymbol} onChange={e => setMillxSymbol(e.target.value)}>
+                    {DIGIT_SYMBOLS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
+                  </select>
                 </div>
                 <div>
                   <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Stake Amount ($)</label>
@@ -2419,28 +2400,8 @@ export default function DerivPage() {
                       <button key={v} onClick={() => setMillxStake(String(v))} className={`text-[10px] font-bold px-3 h-9 rounded-xl border transition-all ${parseFloat(millxStake) === v ? "bg-amber-500/20 text-amber-300 border-amber-500/40" : "bg-white/[0.04] text-gray-400 border-white/[0.07] hover:border-amber-500/30"}`}>${v}</button>
                     ))}
                   </div>
-                  <p className="text-[9px] text-gray-600 mt-1">Current stake: ${parseFloat(millxStake).toFixed(2)}</p>
+                  <p className="text-[9px] text-gray-600 mt-1">Stake: ${parseFloat(millxStake).toFixed(2)}</p>
                 </div>
-              </div>
-
-              {/* Manual OVER / UNDER buttons */}
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  className={`${S.btn} text-white font-bold text-sm`}
-                  style={{ background: "linear-gradient(135deg,#059669,#10b981)", paddingTop: "12px", paddingBottom: "12px" }}
-                  onClick={() => { setMillxType("DIGITOVER"); buyDigit(millxSymbol, "DIGITOVER", millxBarrier, millxStake); }}
-                  disabled={!isAuth || buying}>
-                  {buying && millxType === "DIGITOVER" ? <RefreshCw size={14} className="animate-spin" /> : <ArrowUp size={14} />}
-                  OVER {millxBarrier}
-                </button>
-                <button
-                  className={`${S.btn} text-white font-bold text-sm`}
-                  style={{ background: "linear-gradient(135deg,#2563eb,#3b82f6)", paddingTop: "12px", paddingBottom: "12px" }}
-                  onClick={() => { setMillxType("DIGITUNDER"); buyDigit(millxSymbol, "DIGITUNDER", millxBarrier, millxStake); }}
-                  disabled={!isAuth || buying}>
-                  {buying && millxType === "DIGITUNDER" ? <RefreshCw size={14} className="animate-spin" /> : <ArrowDown size={14} />}
-                  UNDER {millxBarrier}
-                </button>
               </div>
 
               <VolatilityGuide strategyId="edgex" />
