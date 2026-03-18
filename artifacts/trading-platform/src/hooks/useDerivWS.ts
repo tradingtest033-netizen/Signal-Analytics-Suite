@@ -200,15 +200,27 @@ export function useDerivWS() {
     if (msgType === "portfolio") {
       const portfolio = msg.portfolio as Record<string, unknown>;
       const contracts = (portfolio.contracts as Record<string, unknown>[]) || [];
-      setOpenContracts(contracts.map(c => ({
-        contract_id: c.contract_id as number,
-        contract_type: c.contract_type as string,
-        symbol: c.underlying as string,
-        buy_price: c.buy_price as number,
-        status: "open",
-        is_sold: false,
-        date_start: c.date_start as number,
-      })));
+      setOpenContracts(prev => {
+        // Merge portfolio contracts in — keep any already-tracked ones (with richer data)
+        const existingIds = new Set(prev.map(c => c.contract_id));
+        const fresh = contracts
+          .filter(c => !existingIds.has(c.contract_id as number))
+          .map(c => ({
+            contract_id: c.contract_id as number,
+            contract_type: c.contract_type as string,
+            symbol: c.underlying as string,
+            buy_price: c.buy_price as number,
+            status: "open",
+            is_sold: false,
+            date_start: c.date_start as number,
+          }));
+        return [...prev, ...fresh];
+      });
+      // Subscribe to live settlement updates for every portfolio contract
+      // so they move to trade history and balance refreshes when they expire
+      contracts.forEach(c => {
+        send({ proposal_open_contract: 1, contract_id: c.contract_id as number, subscribe: 1 });
+      });
     }
 
     if (msgType === "proposal_open_contract") {
@@ -507,6 +519,8 @@ export function useDerivWS() {
     return new Promise((resolve, reject) => {
       send({ sell: contractId, price: 0 }, (msg) => {
         if (msg.error) return reject((msg.error as Record<string, unknown>).message);
+        // Immediately refresh balance after early sell
+        send({ balance: 1 });
         resolve();
       });
     });
