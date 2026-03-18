@@ -116,5 +116,5 @@ export function useDigitSignal(history: number[], fusionThreshold = 65): DigitSi
       coldDigit,
       fusionReady,
     };
-  }, [history, fusionThreshold]);
+  }, [history, history.length, fusionThreshold]);
 }
