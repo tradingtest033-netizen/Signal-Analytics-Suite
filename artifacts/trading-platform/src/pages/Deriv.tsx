@@ -982,13 +982,13 @@ export default function DerivPage() {
   const hybridH20Pct     = hybridMoves20.length > 0 ? Math.round(hybridMoves20.filter(m => m === "H").length / hybridMoves20.length * 100) : 50;
   const hybridConf50     = hybridPrediction === "HIGHER" ? hybridHPct : hybridLPct;
   const hybridConf20     = hybridPrediction === "HIGHER" ? hybridH20Pct : (100 - hybridH20Pct);
-  const hybridConfidence = Math.min(92, Math.max(10, Math.round((hybridConf50 + hybridConf20) / 2)));
+  const hybridConfidence = hybridPrices.length < 50 ? 50 : Math.min(92, Math.max(10, Math.round((hybridConf50 + hybridConf20) / 2)));
   const currentSpot      = hybridPrices[hybridPrices.length - 1] ?? 0;
 
   // Shield confidence — low avg price-change vs barrier offset = stable = good for hedge
   const shieldPrices = deriv.priceHistory[shieldMarket] || [];
   const shieldConf = useMemo(() => {
-    if (shieldPrices.length < 8) return 50;
+    if (shieldPrices.length < 50) return 50;
     const last = shieldPrices.slice(-20);
     // Use price range over last 20 ticks — hedge wins if price moves > barrier in either direction
     const range = Math.max(...last) - Math.min(...last);
@@ -1001,7 +1001,7 @@ export default function DerivPage() {
   // DiffersX confidence — rarity of target digit in recent history
   const differsTicks = deriv.tickHistory[differsSymbol] || [];
   const differsConf = useMemo(() => {
-    if (differsTicks.length < 10) return 50;
+    if (differsTicks.length < 50) return 50;
     const last = differsTicks.slice(-50);
     const freq = last.filter((d: number) => d === parseInt(differsBarrier)).length / last.length;
     return Math.max(5, Math.min(95, Math.round(50 + (0.10 - freq) * 450)));
@@ -1011,7 +1011,7 @@ export default function DerivPage() {
   const edgeTicks = deriv.tickHistory[millxSymbol] || [];
   const edgeLastDigit = edgeTicks.length > 0 ? edgeTicks[edgeTicks.length - 1] : null;
   const edgeConf = useMemo(() => {
-    if (edgeTicks.length < 10) return 50;
+    if (edgeTicks.length < 50) return 50;
     const last = edgeTicks.slice(-20);
     const barrier = parseInt(millxBarrier);
     const above = last.filter((d: number) => d > barrier).length;
@@ -1022,7 +1022,7 @@ export default function DerivPage() {
 
   // OVER 0 / UNDER 9 dedicated analysis (highest-probability Edge trades)
   const edgeOver0Analysis = useMemo(() => {
-    if (edgeTicks.length < 10) return null;
+    if (edgeTicks.length < 50) return null;
     const last50 = edgeTicks.slice(-50);
     const hits = last50.filter((d: number) => d > 0).length;
     const pct = Math.round((hits / last50.length) * 100);
@@ -1035,7 +1035,7 @@ export default function DerivPage() {
   }, [edgeTicks]);
 
   const edgeUnder9Analysis = useMemo(() => {
-    if (edgeTicks.length < 10) return null;
+    if (edgeTicks.length < 50) return null;
     const last50 = edgeTicks.slice(-50);
     const hits = last50.filter((d: number) => d < 9).length;
     const pct = Math.round((hits / last50.length) * 100);
@@ -1051,7 +1051,7 @@ export default function DerivPage() {
   const scalpTicks = deriv.tickHistory[scalpSymbol] || [];
   const scalpLastDigit = scalpTicks.length > 0 ? scalpTicks[scalpTicks.length - 1] : null;
   const scalpConf = useMemo(() => {
-    if (scalpTicks.length < 10) return 50;
+    if (scalpTicks.length < 50) return 50;
     const last = scalpTicks.slice(-50);
     const barrier = parseInt(scalpBarrier);
     if (scalpType === "DIGITMATCH") { const f = last.filter((d: number) => d === barrier).length / last.length; return Math.max(5, Math.min(95, Math.round(f * 500))); }
@@ -1065,7 +1065,7 @@ export default function DerivPage() {
 
   // Snipe confidence — cold/hot digit rarity
   const snipexConf = useMemo(() => {
-    if (!tradexSignal || tradexSignal.sampleSize < 5) return 50;
+    if (!tradexSignal || tradexSignal.sampleSize < 50) return 50;
     const freq = tradexSignal.digitFreq.find((f: DigitFrequency) => f.digit === parseInt(tradexBarrier));
     if (!freq) return 50;
     if (tradexType === "DIGITMATCH") return Math.max(5, Math.min(95, Math.round(freq.pct * 5)));
@@ -1074,7 +1074,7 @@ export default function DerivPage() {
 
   // Digit confidence — even/odd ratio
   const digitxConf = useMemo(() => {
-    if (!signal || signal.sampleSize < 5) return 50;
+    if (!signal || signal.sampleSize < 50) return 50;
     if (digitType === "DIGITEVEN") return Math.round(Math.max(5, Math.min(95, signal.evenPct)));
     if (digitType === "DIGITODD") return Math.round(Math.max(5, Math.min(95, signal.oddPct)));
     const freq = signal.digitFreq.find((f: DigitFrequency) => f.digit === parseInt(digitBarrier));
@@ -1086,7 +1086,7 @@ export default function DerivPage() {
   // Accu confidence — price stability (low stdev = good for accumulator)
   const accuxConf = useMemo(() => {
     const prices = deriv.priceHistory[accumSymbol] || [];
-    if (prices.length < 10) return 50;
+    if (prices.length < 50) return 50;
     const last = prices.slice(-30);
     const mean = last.reduce((a: number, b: number) => a + b, 0) / last.length;
     const stdev = Math.sqrt(last.reduce((s: number, p: number) => s + (p - mean) ** 2, 0) / last.length);
@@ -1100,7 +1100,7 @@ export default function DerivPage() {
   // Nexus confidence — low price volatility = good for NO TOUCH
   const nexusConf = useMemo(() => {
     const prices = deriv.priceHistory[nexusMarket] || [];
-    if (prices.length < 10) return 50;
+    if (prices.length < 50) return 50;
     const last = prices.slice(-20);
     const mean = last.reduce((a: number, b: number) => a + b, 0) / last.length;
     const range = Math.max(...last) - Math.min(...last);
@@ -2144,7 +2144,7 @@ export default function DerivPage() {
 
               {/* DIGIT PREDICTION GRID */}
               <div className={S.card}>
-                {tradexSignal.sampleSize < 5 ? (
+                {tradexSignal.sampleSize < 50 ? (
                   <div className="h-28 flex items-center justify-center gap-2 text-[11px] text-gray-600">
                     <RefreshCw size={12} className="animate-spin text-sky-500/50" />Collecting live data…
                   </div>
@@ -2339,7 +2339,7 @@ export default function DerivPage() {
                 </div>
               ) : (
                 <div className="rounded-2xl border border-white/[0.06] bg-white/[0.02] px-4 py-3 text-[10px] text-gray-500 text-center">
-                  Collecting ticks… analysis appears after 10 ticks
+                  Collecting ticks… analysis appears after 50 ticks
                 </div>
               )}
 
