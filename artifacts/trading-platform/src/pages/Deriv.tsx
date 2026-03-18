@@ -1781,11 +1781,11 @@ export default function DerivPage() {
       await buyHybridBoth();
       setFusionAutoProgress({ done: i + 1, total });
       showToast(`Fusion auto ${i + 1}/${total} fired`);
-      if (i < total - 1) await new Promise(r => setTimeout(r, 3000));
+      if (i < total - 1) await new Promise(r => setTimeout(r, 400));
     }
     fusionAutoRunningRef.current = false;
     setFusionAutoRunning(false);
-    showToast(`✓ Fusion auto complete — ${total} rounds fired`);
+    showToast(`✓ Fusion auto complete — ${total} trades fired`);
   }, [fusionAutoRounds, riskStopped, hybridHigherStake, hybridLowerStake, buyHybridBoth]);
 
   const isAuth     = deriv.status === "authorized";
@@ -2258,13 +2258,13 @@ export default function DerivPage() {
                   <span className="text-sm font-bold text-white">Run Auto Trader</span>
                   {fusionAutoRunning && (
                     <span className="ml-auto text-[9px] font-bold text-violet-300 bg-violet-500/15 border border-violet-500/30 px-2 py-px rounded-full animate-pulse">
-                      {fusionAutoProgress.done}/{fusionAutoProgress.total} rounds
+                      {fusionAutoProgress.done}/{fusionAutoProgress.total} trades
                     </span>
                   )}
                 </div>
                 <div className="flex items-center gap-2">
                   <div className="flex-1">
-                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Rounds</label>
+                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Trades</label>
                     <Input
                       className="bg-white/[0.04] border-white/[0.08] text-white h-9 rounded-xl"
                       type="number"
@@ -2281,7 +2281,7 @@ export default function DerivPage() {
                       style={{ background: fusionAutoRunning ? "#374151" : `linear-gradient(135deg,#7c3aed,#4f46e5)` }}
                       onClick={runFusionAuto}
                       disabled={!isAuth || fusionAutoRunning}>
-                      <Play size={12} />{`Run ${fusionAutoRounds} Round${fusionAutoRounds !== 1 ? "s" : ""}`}
+                      <Play size={12} />{`Run ${fusionAutoRounds} Trade${fusionAutoRounds !== 1 ? "s" : ""}`}
                     </button>
                   </div>
                 </div>
@@ -2298,7 +2298,7 @@ export default function DerivPage() {
                     </div>
                   </div>
                 )}
-                <p className="text-[9px] text-gray-500">Fires HIGHER + LOWER simultaneously each round · results appear in Trade History below</p>
+                <p className="text-[9px] text-gray-500">Fires HIGHER + LOWER simultaneously · trades fire fast · results appear in Trade History below</p>
               </div>
 
               {/* Auto Trading (toggle mode) */}
