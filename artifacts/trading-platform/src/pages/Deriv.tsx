@@ -243,11 +243,16 @@ function MiniPriceChart({ prices, color = "#a78bfa", label }: { prices: number[]
   const up   = cur >= prev;
   const lineColor = up ? "#34d399" : "#f87171";
   const W = 400; const H = 60;
-  const mn = Math.min(...last30);
-  const mx = Math.max(...last30);
+  const mn  = Math.min(...last30);
+  const mx  = Math.max(...last30);
   const rng = mx - mn || 1;
+  // Add 25% padding on each side so tight price ranges don't make every tick look like a wild swing
+  const pad = rng * 0.25;
+  const lo  = mn - pad;
+  const hi  = mx + pad;
+  const pRng = hi - lo;
   const tx = (i: number) => (i / (last30.length - 1)) * W;
-  const ty = (v: number) => H - ((v - mn) / rng) * (H - 4) - 2;
+  const ty = (v: number) => H - ((v - lo) / pRng) * (H - 4) - 2;
   const pathD = last30.map((q, i) => `${i === 0 ? "M" : "L"} ${tx(i).toFixed(1)} ${ty(q).toFixed(1)}`).join(" ");
   const fillD = `${pathD} L ${W} ${H} L 0 ${H} Z`;
   const lastX = tx(last30.length - 1);
@@ -1128,9 +1133,9 @@ export default function DerivPage() {
 
     const priceLevel = Math.max(last[last.length - 1] || 9000, 1);
 
-    // Recent stability: average of last 10 tick moves (reacts fast to current conditions)
-    const recent10  = moves.slice(-10);
-    const recentAvg = recent10.reduce((a: number, b: number) => a + b, 0) / recent10.length;
+    // Recent stability: average of last 20 tick moves (smooth enough not to bounce on every tick)
+    const recent20  = moves.slice(-20);
+    const recentAvg = recent20.reduce((a: number, b: number) => a + b, 0) / recent20.length;
 
     // Spike memory: worst single tick in last 30 ticks (lingers so confidence recovers gradually)
     const last30moves = moves.slice(-30);
