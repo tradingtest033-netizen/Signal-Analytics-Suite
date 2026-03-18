@@ -982,11 +982,12 @@ export default function DerivPage() {
   const shieldConf = useMemo(() => {
     if (shieldPrices.length < 8) return 50;
     const last = shieldPrices.slice(-20);
-    const changes = last.slice(1).map((p, i) => Math.abs(p - last[i]));
-    const avg = changes.reduce((s, c) => s + c, 0) / changes.length;
-    if (avg === 0) return 95;
-    const ratio = shieldBarrierOffset / avg;
-    return Math.max(20, Math.min(95, Math.round(50 + ratio * 20)));
+    // Use price range over last 20 ticks — hedge wins if price moves > barrier in either direction
+    const range = Math.max(...last) - Math.min(...last);
+    if (range === 0) return 20;
+    // ratio > 1 means recent range already exceeds barrier → at least one side would have been hit
+    const ratio = range / shieldBarrierOffset;
+    return Math.max(20, Math.min(92, Math.round(50 + (ratio - 1) * 28)));
   }, [shieldPrices, shieldBarrierOffset]);
 
   // DiffersX confidence — rarity of target digit in recent history
@@ -2787,27 +2788,28 @@ export default function DerivPage() {
 
               {/* Confidence Bar */}
               <div className={S.card}>
-                <p className={S.label}><Activity size={9} />Hedge Confidence · Market Stability</p>
+                <p className={S.label}><Activity size={9} />Hedge Confidence · Will price move far enough to hit a barrier?</p>
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-[10px] text-gray-400">
-                    {shieldConf >= 75 ? "Low volatility — ideal for hedging" : shieldConf >= 55 ? "Moderate — hedge with care" : "High volatility — risky for hedge"}
+                    {shieldConf >= 65 ? "Market moving well beyond barrier — good conditions" : shieldConf >= 45 ? "Borderline — price range close to barrier offset" : "Market too flat — both sides risk expiring worthless"}
                   </span>
-                  <span className="font-mono text-sm font-bold" style={{ color: shieldConf >= 75 ? "#10b981" : shieldConf >= 55 ? "#f59e0b" : "#ef4444" }}>{shieldConf}%</span>
+                  <span className="font-mono text-sm font-bold" style={{ color: shieldConf >= 65 ? "#10b981" : shieldConf >= 45 ? "#f59e0b" : "#ef4444" }}>{shieldConf}%</span>
                 </div>
                 <div className="relative h-2.5 bg-white/[0.06] rounded-full overflow-hidden mb-1">
                   <div className="absolute inset-y-0 w-px bg-white/25 z-10" style={{ left: `${shieldAutoMinConf}%` }} />
                   <div className="h-full rounded-full transition-all duration-700"
-                    style={{ width: `${shieldConf}%`, background: shieldConf >= 75 ? "linear-gradient(90deg,#10b98160,#10b981)" : shieldConf >= 55 ? "linear-gradient(90deg,#f59e0b60,#f59e0b)" : "linear-gradient(90deg,#ef444460,#ef4444)" }}
+                    style={{ width: `${shieldConf}%`, background: shieldConf >= 65 ? "linear-gradient(90deg,#10b98160,#10b981)" : shieldConf >= 45 ? "linear-gradient(90deg,#f59e0b60,#f59e0b)" : "linear-gradient(90deg,#ef444460,#ef4444)" }}
                   />
                 </div>
-                <div className="text-[8px] text-gray-600">Based on price volatility vs barrier offset · threshold at {shieldAutoMinConf}%</div>
+                <div className="text-[8px] text-gray-600">Confidence = recent 20-tick price range ÷ barrier offset. High = market is moving more than your barrier → at least one side wins. Low = market too flat → both sides may lose. Threshold marker at {shieldAutoMinConf}%.</div>
               </div>
 
               {/* How it works */}
-              <div className="rounded-2xl p-4 border border-emerald-500/15 bg-emerald-500/[0.05] text-[10px] text-gray-400 space-y-1">
-                <p className="text-emerald-300 font-semibold">How ShieldX hedges</p>
-                <p>Places a <span className="text-emerald-400 font-bold">CALL</span> and a <span className="text-red-400 font-bold">PUT</span> simultaneously. With a small barrier offset, at least one side wins. The profit from the winning side offsets the loss from the other.</p>
-                <p className="text-amber-300">Best with offset ≤ 0.12 on low-volatility markets (V10, V25).</p>
+              <div className="rounded-2xl p-4 border border-emerald-500/15 bg-emerald-500/[0.05] text-[10px] text-gray-400 space-y-1.5">
+                <p className="text-emerald-300 font-semibold">How ShieldX hedges — and why you can lose both sides</p>
+                <p>Places a <span className="text-emerald-400 font-bold">CALL</span> (wins if price rises past +offset) and a <span className="text-red-400 font-bold">PUT</span> (wins if price falls past −offset) at the same time.</p>
+                <p><span className="text-white font-bold">You lose both</span> when the market moves sideways and never reaches either barrier before the contract expires. This is the main risk.</p>
+                <p className="text-amber-300 font-semibold">Rule of thumb: only trade when confidence ≥ 65%. If it's below that, the market is too flat — lower your barrier offset or wait.</p>
               </div>
 
               <button className={`${S.btn} text-white bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500`} onClick={buyShield} disabled={!isAuth || shieldBuying}>
