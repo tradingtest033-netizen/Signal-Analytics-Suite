@@ -67,15 +67,15 @@ const GROWTH_RATES = [
 
 const STRATEGIES = [
   { id: "bouncex", name: "Fusion",    subtitle: "Higher/Lower barrier analysis",   tradetype: "Contract: CALL · PUT", badges: ["Premium", "AI-Powered"], color: "#a78bfa", icon: TrendingUp },
-  { id: "shield",  name: "Shield",   subtitle: "Smart hedge · dual barrier",       badges: ["Main", "Auto"],          color: "#10b981", icon: Shield },
-  { id: "differs", name: "Differs",   subtitle: "Digit Differs · confidence auto",  badges: ["Main", "Auto"],          color: "#e879f9", icon: Minus },
-  { id: "snipex",  name: "Snipe",    subtitle: "Precision digit targeting",        badges: ["Guide", "Video"],        color: "#38bdf8", icon: Zap },
-  { id: "edgex",   name: "Edge",     subtitle: "Over/Under threshold engine",      badges: ["Guide", "Video"],        color: "#fbbf24", icon: Activity },
-  { id: "digitx",  name: "Digit",    subtitle: "Even/Odd pattern intelligence",    badges: ["Guide"],                 color: "#34d399", icon: CircleDot },
-  { id: "accux",   name: "Accu",     subtitle: "Compound accumulator growth",      badges: ["Guide"],                 color: "#c084fc", icon: Target },
-  { id: "risex",   name: "Rise",     subtitle: "Automated Rise/Fall execution",    badges: ["Guide"],                 color: "#f472b6", icon: Bot,       warning: "Max 4 trades/session" },
-  { id: "nexus",   name: "NexusBot",  subtitle: "Touch/No Touch automation",        badges: ["New"],                   color: "#06b6d4", icon: Crosshair },
-  { id: "scalp",   name: "Scalp",    subtitle: "High-frequency digit scalping",    badges: ["New", "Auto"],           color: "#f97316", icon: Gauge },
+  { id: "shield",  name: "Armor",   subtitle: "Smart hedge · dual barrier",       badges: ["Main", "Auto"],          color: "#10b981", icon: Shield },
+  { id: "differs", name: "Diverge",   subtitle: "Digit Differs · confidence auto",  badges: ["Main", "Auto"],          color: "#e879f9", icon: Minus },
+  { id: "snipex",  name: "Marksman",    subtitle: "Precision digit targeting",        badges: ["Guide", "Video"],        color: "#38bdf8", icon: Zap },
+  { id: "edgex",   name: "Apex",     subtitle: "Over/Under threshold engine",      badges: ["Guide", "Video"],        color: "#fbbf24", icon: Activity },
+  { id: "digitx",  name: "Parity",    subtitle: "Even/Odd pattern intelligence",    badges: ["Guide"],                 color: "#34d399", icon: CircleDot },
+  { id: "accux",   name: "Vault",     subtitle: "Compound accumulator growth",      badges: ["Guide"],                 color: "#c084fc", icon: Target },
+  { id: "risex",   name: "Surge",     subtitle: "Automated Rise/Fall execution",    badges: ["Guide"],                 color: "#f472b6", icon: Bot,       warning: "Max 4 trades/session" },
+  { id: "nexus",   name: "Nexus",  subtitle: "Touch/No Touch automation",        badges: ["New"],                   color: "#06b6d4", icon: Crosshair },
+  { id: "scalp",   name: "Blitz",    subtitle: "High-frequency digit scalping",    badges: ["New", "Auto"],           color: "#f97316", icon: Gauge },
 ];
 
 // ─── Volatility Guide ────────────────────────────────────────────────────────
