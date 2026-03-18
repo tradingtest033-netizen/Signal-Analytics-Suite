@@ -1896,7 +1896,7 @@ export default function DerivPage() {
             <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-violet-500 to-amber-500 flex items-center justify-center shadow-md shadow-violet-500/30">
               <svg viewBox="0 0 20 20" fill="none" className="w-3.5 h-3.5"><path d="M4 10l6-6 6 6-6 6-6-6z" fill="white" fillOpacity={0.9} /></svg>
             </div>
-            <span className="font-bold text-[15px] tracking-tight text-white">Code<span className="text-violet-400">6ixai</span></span>
+            <span style={{ fontFamily: "'Orbitron', sans-serif" }} className="font-black text-[12px] tracking-tight text-white">Money<span className="bg-gradient-to-r from-violet-400 to-amber-400 bg-clip-text text-transparent">Matrix</span><span className="text-amber-400 text-[9px]">ai</span></span>
           </div>
           <nav className="hidden lg:flex items-center gap-0.5">
             {NAV_LINKS.map(n => {
