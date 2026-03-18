@@ -200,9 +200,13 @@ export function useDerivWS() {
     if (msgType === "portfolio") {
       const portfolio = msg.portfolio as Record<string, unknown>;
       const contracts = (portfolio.contracts as Record<string, unknown>[]) || [];
+      const portfolioIds = new Set(contracts.map(c => c.contract_id as number));
+
       setOpenContracts(prev => {
-        // Merge portfolio contracts in — keep any already-tracked ones (with richer data)
-        const existingIds = new Set(prev.map(c => c.contract_id));
+        // Remove any contract no longer in the portfolio — it has settled
+        const stillOpen = prev.filter(c => portfolioIds.has(c.contract_id));
+        // Add new ones we don't already have
+        const existingIds = new Set(stillOpen.map(c => c.contract_id));
         const fresh = contracts
           .filter(c => !existingIds.has(c.contract_id as number))
           .map(c => ({
@@ -214,10 +218,9 @@ export function useDerivWS() {
             is_sold: false,
             date_start: c.date_start as number,
           }));
-        return [...prev, ...fresh];
+        return [...stillOpen, ...fresh];
       });
-      // Subscribe to live settlement updates for every portfolio contract
-      // so they move to trade history and balance refreshes when they expire
+      // Re-subscribe to live settlement for every open contract
       contracts.forEach(c => {
         send({ proposal_open_contract: 1, contract_id: c.contract_id as number, subscribe: 1 });
       });
@@ -227,9 +230,11 @@ export function useDerivWS() {
       const poc = msg.proposal_open_contract as Record<string, unknown>;
       if (!poc) return;
       const cid = poc.contract_id as number;
-      const isSold = !!(poc.is_sold);
+      const pocStatus = poc.status as string;
+      // Treat as settled when explicitly sold, expired, or status is final
+      const isSettled = !!(poc.is_sold) || !!(poc.is_expired) || pocStatus === "won" || pocStatus === "lost";
 
-      if (isSold) {
+      if (isSettled) {
         const profit = poc.profit as number;
         const newTrade: DerivTrade = {
           transaction_id: poc.transaction_ids
@@ -494,19 +499,17 @@ export function useDerivWS() {
         if (!buy) return reject("No buy response from server");
         const contractId = buy.contract_id as number;
         resolve({ contract_id: contractId, buy_price: buy.buy_price as number });
-        // Subscribe to contract updates
+        // Subscribe to live settlement updates immediately
         send({ proposal_open_contract: 1, contract_id: contractId, subscribe: 1 });
-        // Delayed portfolio refreshes to clear stuck open contracts.
-        // profit_table is intentionally NOT called here — trade history is
-        // built from live proposal_open_contract settlements only (session-pure).
-        setTimeout(() => {
-          send({ portfolio: 1 });
-          send({ balance: 1 });
-        }, 3000);
-        setTimeout(() => {
-          send({ portfolio: 1 });
-          send({ balance: 1 });
-        }, 10000);
+        // Aggressive portfolio polls as a fallback safety net — clears any contract
+        // that slips through if the proposal_open_contract subscription is missed.
+        // Short intervals catch 1-tick contracts that settle in ~1s.
+        [1500, 3000, 6000, 12000].forEach(delay => {
+          setTimeout(() => {
+            send({ portfolio: 1 });
+            send({ balance: 1 });
+          }, delay);
+        });
       });
     });
   }, [send]);
