@@ -1275,6 +1275,7 @@ export default function DerivPage() {
   useEffect(() => { hybridAutoRef.current = hybridAutoEnabled; }, [hybridAutoEnabled]);
   useEffect(() => {
     if (!hybridAutoRef.current || deriv.status !== "authorized" || hybridFiringRef.current) return;
+    if (fusionAutoRunningRef.current) return; // never fire passively while manual auto-trader is running
     if (hybridConfidence < hybridAutoMinConf) return;
     if (hybridAutoCount > 0 && hybridAutoFired >= hybridAutoCount) return;
     const now = Date.now();
@@ -1766,19 +1767,24 @@ export default function DerivPage() {
   const [fusionAutoProgress,  setFusionAutoProgress]  = useState({ done: 0, total: 0 });
   const [fusionAutoRounds,    setFusionAutoRounds]    = useState(5);
   const fusionAutoStopRef    = useRef(false);
-  const fusionAutoRunningRef = useRef(false); // ref guard — prevents double-trigger from rapid/stale clicks
+  const fusionAutoRunningRef = useRef(false); // ref guard — prevents double-trigger
+  // Pin buyHybridBoth in a ref so the loop always calls the latest version
+  // without needing it in the useCallback dep array (which rebuilds every tick)
+  const buyHybridBothRef = useRef(buyHybridBoth);
+  useEffect(() => { buyHybridBothRef.current = buyHybridBoth; }, [buyHybridBoth]);
+
   const runFusionAuto = useCallback(async () => {
     // Use ref for guard — state value can be stale in closures
     if (fusionAutoRunningRef.current || deriv.status !== "authorized" || riskStopped) return;
     fusionAutoRunningRef.current = true;
     setFusionAutoRunning(true);
     fusionAutoStopRef.current = false;
-    // Snapshot round count now so mid-run changes to input don't affect the loop
+    // Snapshot trade count now — immune to mid-run input changes
     const total = fusionAutoRounds;
     setFusionAutoProgress({ done: 0, total });
     for (let i = 0; i < total; i++) {
       if (fusionAutoStopRef.current || riskStopped) break;
-      await buyHybridBoth();
+      await buyHybridBothRef.current(); // always calls latest version via ref
       setFusionAutoProgress({ done: i + 1, total });
       showToast(`Fusion auto ${i + 1}/${total} fired`);
       if (i < total - 1) await new Promise(r => setTimeout(r, 400));
@@ -1786,7 +1792,7 @@ export default function DerivPage() {
     fusionAutoRunningRef.current = false;
     setFusionAutoRunning(false);
     showToast(`✓ Fusion auto complete — ${total} trades fired`);
-  }, [fusionAutoRounds, riskStopped, hybridHigherStake, hybridLowerStake, buyHybridBoth]);
+  }, [fusionAutoRounds, riskStopped, deriv.status]); // stable deps only — no buyHybridBoth
 
   const isAuth     = deriv.status === "authorized";
   const connColor  = { authorized: "text-emerald-400", connecting: "text-amber-400", error: "text-red-400", disconnected: "text-gray-500", connected: "text-amber-400" }[deriv.status] || "text-gray-500";
