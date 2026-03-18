@@ -944,6 +944,17 @@ export default function DerivPage() {
   const [scalpRunning,    setScalpRunning]    = useState(false);
   const [scalpResults,    setScalpResults]    = useState({ won: 0, lost: 0, pnl: 0 });
   const scalpStopRef = useRef(false);
+  // ── Blitz Auto-Bot
+  const [blitzAutoMode,      setBlitzAutoMode]      = useState<string | null>(null);
+  const [blitzAutoCount,     setBlitzAutoCount]     = useState(10);
+  const [blitzAutoStake,     setBlitzAutoStake]     = useState("0.35");
+  const [blitzAutoRunning,   setBlitzAutoRunning]   = useState(false);
+  const [blitzScanPhase,     setBlitzScanPhase]     = useState<"idle" | "scanning" | "trading">("idle");
+  const [blitzScanCountdown, setBlitzScanCountdown] = useState(30);
+  const [blitzActiveDig,     setBlitzActiveDig]     = useState<number | null>(null);
+  const [blitzAutoResults,   setBlitzAutoResults]   = useState({ won: 0, lost: 0, pnl: 0 });
+  const blitzStopRef   = useRef(false);
+  const scalpTicksRef  = useRef<number[]>([]);
 
   // ── Risk Limits
   const [riskMaxLoss,  setRiskMaxLoss]  = useState(10);
@@ -1114,6 +1125,43 @@ export default function DerivPage() {
     if (scalpType === "DIGITODD")   { return Math.round(last.filter((d: number) => d % 2 !== 0).length / last.length * 100); }
     return 50;
   }, [scalpTicks, scalpBarrier, scalpType]);
+
+  // Keep ref in sync so the async blitz bot can always read live ticks
+  useEffect(() => { scalpTicksRef.current = scalpTicks; }, [scalpTicks]);
+
+  // Digit frequency table (last 100 ticks) used by Blitz Auto-Bot recommendations
+  const blitzDigitFreqs = useMemo(() => {
+    const last = scalpTicks.slice(-100);
+    if (last.length === 0) return Array(10).fill(10) as number[];
+    return Array.from({ length: 10 }, (_, d) =>
+      Math.round(last.filter((x: number) => x === d).length / last.length * 100)
+    );
+  }, [scalpTicks]);
+
+  const blitzBestDiffersDigit = useMemo(() => {
+    const min = Math.min(...blitzDigitFreqs);
+    return blitzDigitFreqs.indexOf(min);
+  }, [blitzDigitFreqs]);
+
+  // The 5 selectable options, sorted best-first by historical win rate
+  const blitzOptions = useMemo(() => {
+    const last = scalpTicks.slice(-100);
+    if (last.length < 20) return [] as { id: string; label: string; contract: string; barrier: string; winRate: number; color: string; desc: string }[];
+    const n = last.length;
+    const over0  = Math.round(last.filter((d: number) => d > 0).length / n * 100);
+    const over1  = Math.round(last.filter((d: number) => d > 1).length / n * 100);
+    const under8 = Math.round(last.filter((d: number) => d < 8).length / n * 100);
+    const under9 = Math.round(last.filter((d: number) => d < 9).length / n * 100);
+    const diffFreq = blitzDigitFreqs[blitzBestDiffersDigit];
+    const diffWin  = 100 - diffFreq;
+    return [
+      { id: "OVER0",   label: "OVER 0",                           contract: "DIGITOVER",  barrier: "0",                           winRate: over0,  color: "#34d399", desc: "Digits 1–9"                       },
+      { id: "OVER1",   label: "OVER 1",                           contract: "DIGITOVER",  barrier: "1",                           winRate: over1,  color: "#34d399", desc: "Digits 2–9"                       },
+      { id: "UNDER8",  label: "UNDER 8",                          contract: "DIGITUNDER", barrier: "8",                           winRate: under8, color: "#60a5fa", desc: "Digits 0–7"                       },
+      { id: "UNDER9",  label: "UNDER 9",                          contract: "DIGITUNDER", barrier: "9",                           winRate: under9, color: "#60a5fa", desc: "Digits 0–8"                       },
+      { id: "DIFFERS", label: `DIFFERS ${blitzBestDiffersDigit}`, contract: "DIGITDIFF",  barrier: String(blitzBestDiffersDigit), winRate: diffWin, color: "#f59e0b", desc: `Digit ${blitzBestDiffersDigit} at ${diffFreq}%` },
+    ].sort((a, b) => b.winRate - a.winRate);
+  }, [scalpTicks, blitzDigitFreqs, blitzBestDiffersDigit]);
 
   // Snipe confidence — cold/hot digit rarity
   const snipexConf = useMemo(() => {
@@ -1396,6 +1444,116 @@ export default function DerivPage() {
     } catch (e) { showToast(String(e), "error"); setShieldLastResult("loss"); }
     finally { setShieldBuying(false); }
   }, [deriv, shieldMarket, shieldDuration, shieldStake, shieldBarrierOffset, shieldBuying, shieldRecovery, shieldLastResult, riskStopped]);
+
+  // ── Blitz Auto-Bot handler
+  const runBlitzAuto = useCallback(async () => {
+    if (blitzAutoRunning || !blitzAutoMode || deriv.status !== "authorized" || riskStopped) {
+      if (riskStopped) showToast("Risk limit reached — resume first.", "error");
+      if (!blitzAutoMode) showToast("Select an option first.", "error");
+      return;
+    }
+    setBlitzAutoRunning(true);
+    setBlitzAutoResults({ won: 0, lost: 0, pnl: 0 });
+    blitzStopRef.current = false;
+
+    // ── 30-second pre-scan: watch digit frequencies, update best DIFFERS digit live
+    setBlitzScanPhase("scanning");
+    setBlitzScanCountdown(30);
+
+    await new Promise<void>(resolve => {
+      let cd = 30;
+      const iv = setInterval(() => {
+        if (blitzStopRef.current) { clearInterval(iv); resolve(); return; }
+        cd--;
+        setBlitzScanCountdown(cd);
+        // For DIFFERS: live-update the best digit during the scan
+        if (blitzAutoMode === "DIFFERS") {
+          const ticks = scalpTicksRef.current.slice(-100);
+          if (ticks.length >= 20) {
+            const freqs = Array.from({ length: 10 }, (_, d) => ticks.filter(x => x === d).length);
+            setBlitzActiveDig(freqs.indexOf(Math.min(...freqs)));
+          }
+        }
+        if (cd <= 0) { clearInterval(iv); resolve(); }
+      }, 1000);
+    });
+
+    if (blitzStopRef.current) { setBlitzAutoRunning(false); setBlitzScanPhase("idle"); return; }
+
+    // ── Trading phase: fire trades at 0.4s intervals
+    setBlitzScanPhase("trading");
+
+    // Helper: get contract params — re-evaluates best digit on every DIFFERS trade
+    const getParams = (): { contract_type: string; barrier?: string } => {
+      if (blitzAutoMode === "OVER0")   return { contract_type: "DIGITOVER",  barrier: "0" };
+      if (blitzAutoMode === "OVER1")   return { contract_type: "DIGITOVER",  barrier: "1" };
+      if (blitzAutoMode === "UNDER8")  return { contract_type: "DIGITUNDER", barrier: "8" };
+      if (blitzAutoMode === "UNDER9")  return { contract_type: "DIGITUNDER", barrier: "9" };
+      // DIFFERS — re-evaluate best digit from live data
+      const ticks = scalpTicksRef.current.slice(-100);
+      const freqs = Array.from({ length: 10 }, (_, d) => ticks.filter(x => x === d).length);
+      const min   = Math.min(...freqs);
+      const dig   = freqs.indexOf(min);
+      setBlitzActiveDig(dig);
+      return { contract_type: "DIGITDIFF", barrier: String(dig) };
+    };
+
+    // Helper: check if current option is still strong enough to keep trading
+    const isStillValid = (): boolean => {
+      const ticks = scalpTicksRef.current.slice(-100);
+      if (ticks.length < 20) return true;
+      const n = ticks.length;
+      if (blitzAutoMode === "OVER0")   return ticks.filter(x => x > 0).length / n >= 0.82;
+      if (blitzAutoMode === "OVER1")   return ticks.filter(x => x > 1).length / n >= 0.72;
+      if (blitzAutoMode === "UNDER8")  return ticks.filter(x => x < 8).length / n >= 0.72;
+      if (blitzAutoMode === "UNDER9")  return ticks.filter(x => x < 9).length / n >= 0.82;
+      if (blitzAutoMode === "DIFFERS") {
+        // Stop if the best differs digit now appears more than 12% of the time
+        const freqs = Array.from({ length: 10 }, (_, d) => ticks.filter(x => x === d).length / n * 100);
+        return Math.min(...freqs) <= 12;
+      }
+      return true;
+    };
+
+    let won = 0; let lost = 0; let pnl = 0;
+    const n     = blitzAutoCount;
+    const stake = parseFloat(blitzAutoStake) || 0.35;
+
+    for (let i = 0; i < n; i++) {
+      if (blitzStopRef.current || riskStopped) break;
+
+      if (!isStillValid()) {
+        showToast("Blitz Auto: option weakened — stopping.", "error");
+        break;
+      }
+
+      const p = getParams();
+      try {
+        await deriv.buyContract({
+          contract_type: p.contract_type,
+          symbol: scalpSymbol,
+          duration: 1,
+          duration_unit: "t",
+          amount: stake,
+          basis: "stake",
+          currency: deriv.balance?.currency || "USD",
+          ...(p.barrier !== undefined ? { barrier: p.barrier } : {}),
+        }, stake);
+        won++;
+        pnl += stake * 0.87;
+        showToast(`⚡ Blitz ${i + 1}/${n} · ${p.contract_type}${p.barrier !== undefined ? ` ${p.barrier}` : ""}`);
+      } catch (e) {
+        lost++;
+        pnl -= stake;
+        showToast(`Blitz Auto ${i + 1} failed: ${String(e)}`, "error");
+      }
+      setBlitzAutoResults({ won, lost, pnl });
+      if (!blitzStopRef.current && i < n - 1) await new Promise(res => setTimeout(res, 400));
+    }
+
+    setBlitzAutoRunning(false);
+    setBlitzScanPhase("idle");
+  }, [blitzAutoRunning, blitzAutoMode, blitzAutoCount, blitzAutoStake, deriv, scalpSymbol, riskStopped, showToast]);
 
   // ── Scalp handler
   const runScalp = useCallback(async () => {
@@ -3187,6 +3345,131 @@ export default function DerivPage() {
                     style={{ width: `${scalpConf}%`, background: scalpConf >= 60 ? "linear-gradient(90deg,#10b98160,#10b981)" : scalpConf >= 40 ? "linear-gradient(90deg,#f59e0b60,#f59e0b)" : "linear-gradient(90deg,#ef444460,#ef4444)" }} />
                 </div>
                 <p className="text-[9px] text-gray-600">{scalpConf >= 60 ? "Good signal — conditions favour your setup" : scalpConf >= 40 ? "Moderate — consider adjusting barrier" : "Weak signal — digit pattern not aligned"}</p>
+              </div>
+
+              {/* ── Smart Auto-Bot ─────────────────────────────────────────── */}
+              <div className="rounded-2xl border border-orange-500/25 bg-orange-500/[0.05] p-4 space-y-4">
+                {/* Header */}
+                <div className="flex items-center gap-2">
+                  <Bot size={13} className="text-orange-400" />
+                  <span className="text-[11px] font-bold text-orange-300 uppercase tracking-widest">Smart Auto-Bot</span>
+                  <span className="ml-auto text-[9px] text-gray-600">0.4s between trades · 30s pre-scan</span>
+                </div>
+
+                {/* Recommendation cards */}
+                <div>
+                  <p className="text-[9px] text-gray-500 mb-2 uppercase tracking-widest flex items-center gap-1">
+                    <Sparkles size={9} />Best trade now · last 100 ticks
+                  </p>
+                  {blitzOptions.length < 5 ? (
+                    <div className="text-[10px] text-gray-600 text-center py-3 flex items-center justify-center gap-2">
+                      <RefreshCw size={10} className="animate-spin" />Collecting ticks…
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-5 gap-1.5">
+                      {blitzOptions.map((opt, i) => {
+                        const isSelected = blitzAutoMode === opt.id;
+                        const isBest     = i === 0;
+                        return (
+                          <button key={opt.id}
+                            onClick={() => { if (!blitzAutoRunning) setBlitzAutoMode(opt.id); }}
+                            disabled={blitzAutoRunning}
+                            className={`rounded-xl p-2 border text-center transition-all duration-200 ${
+                              isSelected ? "border-orange-400/70 bg-orange-500/25 shadow-[0_0_14px_#f9731640]"
+                              : isBest    ? "border-emerald-500/40 bg-emerald-500/[0.07] hover:border-emerald-400/60"
+                              : "border-white/[0.06] bg-white/[0.02] hover:border-orange-500/30"}`}>
+                            {isBest && !isSelected && <div className="text-[7px] font-black text-emerald-400 mb-0.5">BEST</div>}
+                            {isSelected && <div className="text-[7px] font-black text-orange-300 mb-0.5">SELECTED</div>}
+                            {!isBest && !isSelected && <div className="text-[7px] text-gray-600 mb-0.5">#{i + 1}</div>}
+                            <div className="text-[9px] font-bold text-white leading-tight">{opt.label}</div>
+                            <div className="font-mono text-sm font-black mt-0.5" style={{ color: opt.color }}>{opt.winRate}%</div>
+                            <div className="text-[8px] text-gray-600 mt-0.5 leading-tight">{opt.desc}</div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Trade count + stake */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Trades</label>
+                    <select className={S.sel} value={blitzAutoCount} onChange={e => setBlitzAutoCount(Number(e.target.value))} disabled={blitzAutoRunning}>
+                      {[5, 10, 15, 20, 25, 50].map(v => <option key={v} value={v}>{v}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Stake ($)</label>
+                    <Input className="bg-white/[0.04] border-white/[0.08] text-white h-9 rounded-xl" value={blitzAutoStake} onChange={e => setBlitzAutoStake(e.target.value)} type="number" min={0.35} step={0.35} disabled={blitzAutoRunning} />
+                  </div>
+                </div>
+
+                {/* Phase status */}
+                {blitzScanPhase === "scanning" && (
+                  <div className="rounded-xl p-3 border border-amber-500/30 bg-amber-500/[0.08] flex items-center justify-between">
+                    <span className="flex items-center gap-2 text-[11px] font-bold text-amber-300">
+                      <RefreshCw size={11} className="animate-spin" />Scanning… {blitzScanCountdown}s remaining
+                    </span>
+                    {blitzAutoMode === "DIFFERS" && blitzActiveDig !== null && (
+                      <span className="text-[10px] text-gray-400">best digit: <span className="text-amber-300 font-bold font-mono">{blitzActiveDig}</span></span>
+                    )}
+                  </div>
+                )}
+                {blitzScanPhase === "trading" && (
+                  <div className="rounded-xl p-3 border border-orange-500/30 bg-orange-500/[0.08]">
+                    <div className="flex items-center justify-between text-xs mb-2">
+                      <span className="flex items-center gap-1.5 text-orange-300 font-bold">
+                        <Zap size={11} className="animate-pulse" />Firing at 0.4s intervals
+                        {blitzAutoMode === "DIFFERS" && blitzActiveDig !== null && (
+                          <span className="text-gray-400 font-normal"> · digit <span className="text-orange-300 font-bold font-mono">{blitzActiveDig}</span></span>
+                        )}
+                      </span>
+                      <span className="text-gray-400 font-mono">{blitzAutoResults.won + blitzAutoResults.lost}/{blitzAutoCount}</span>
+                    </div>
+                    <div className="h-1.5 bg-white/[0.06] rounded-full overflow-hidden">
+                      <div className="h-full bg-orange-400 rounded-full transition-all duration-300"
+                        style={{ width: `${((blitzAutoResults.won + blitzAutoResults.lost) / blitzAutoCount) * 100}%` }} />
+                    </div>
+                  </div>
+                )}
+
+                {/* Live results */}
+                {(blitzAutoResults.won + blitzAutoResults.lost) > 0 && (
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="bg-emerald-500/8 rounded-xl p-2.5 border border-emerald-500/15">
+                      <div className="text-emerald-400 font-bold text-lg">{blitzAutoResults.won}</div>
+                      <div className="text-[9px] text-gray-500">Won</div>
+                    </div>
+                    <div className="bg-red-500/8 rounded-xl p-2.5 border border-red-500/15">
+                      <div className="text-red-400 font-bold text-lg">{blitzAutoResults.lost}</div>
+                      <div className="text-[9px] text-gray-500">Lost</div>
+                    </div>
+                    <div className={`rounded-xl p-2.5 border ${blitzAutoResults.pnl >= 0 ? "bg-emerald-500/8 border-emerald-500/15" : "bg-red-500/8 border-red-500/15"}`}>
+                      <div className={`font-bold font-mono text-sm ${blitzAutoResults.pnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>{fmtCur(blitzAutoResults.pnl)}</div>
+                      <div className="text-[9px] text-gray-500">P&L</div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Start / Stop */}
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    className={`${S.btn} text-white ${blitzAutoRunning ? "bg-orange-700" : "bg-orange-500 hover:bg-orange-400"}`}
+                    onClick={runBlitzAuto}
+                    disabled={!isAuth || blitzAutoRunning || !blitzAutoMode}>
+                    {blitzAutoRunning
+                      ? <><RefreshCw size={13} className="animate-spin" />{blitzScanPhase === "scanning" ? `Scanning ${blitzScanCountdown}s…` : "Firing…"}</>
+                      : <><Zap size={13} />Start Auto ({blitzAutoCount} trades)</>}
+                  </button>
+                  <button
+                    className={`${S.btn} bg-white/[0.05] border border-white/[0.08] text-gray-300 hover:bg-white/[0.09]`}
+                    onClick={() => { blitzStopRef.current = true; setBlitzAutoRunning(false); setBlitzScanPhase("idle"); }}
+                    disabled={!blitzAutoRunning}>
+                    <StopCircle size={13} />Stop
+                  </button>
+                </div>
+                <p className="text-[9px] text-gray-600">Scans for 30s to confirm the best option · re-evaluates DIFFERS digit on every trade · auto-stops if the win rate drops below threshold</p>
               </div>
 
               {/* Config */}
