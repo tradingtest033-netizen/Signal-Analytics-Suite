@@ -67,15 +67,15 @@ const GROWTH_RATES = [
 
 const STRATEGIES = [
   { id: "bouncex", name: "Fusion",    subtitle: "Higher/Lower barrier analysis",   tradetype: "Contract: CALL · PUT", badges: ["Premium", "AI-Powered"], color: "#a78bfa", icon: TrendingUp },
-  { id: "shield",  name: "ShieldX",   subtitle: "Smart hedge · dual barrier",       badges: ["Main", "Auto"],          color: "#10b981", icon: Shield },
+  { id: "shield",  name: "Shield",   subtitle: "Smart hedge · dual barrier",       badges: ["Main", "Auto"],          color: "#10b981", icon: Shield },
   { id: "differs", name: "Differs",   subtitle: "Digit Differs · confidence auto",  badges: ["Main", "Auto"],          color: "#e879f9", icon: Minus },
-  { id: "snipex",  name: "SnipeX",    subtitle: "Precision digit targeting",        badges: ["Guide", "Video"],        color: "#38bdf8", icon: Zap },
-  { id: "edgex",   name: "EdgeX",     subtitle: "Over/Under threshold engine",      badges: ["Guide", "Video"],        color: "#fbbf24", icon: Activity },
-  { id: "digitx",  name: "DigitX",    subtitle: "Even/Odd pattern intelligence",    badges: ["Guide"],                 color: "#34d399", icon: CircleDot },
-  { id: "accux",   name: "AccuX",     subtitle: "Compound accumulator growth",      badges: ["Guide"],                 color: "#c084fc", icon: Target },
-  { id: "risex",   name: "RiseX",     subtitle: "Automated Rise/Fall execution",    badges: ["Guide"],                 color: "#f472b6", icon: Bot,       warning: "Max 4 trades/session" },
+  { id: "snipex",  name: "Snipe",    subtitle: "Precision digit targeting",        badges: ["Guide", "Video"],        color: "#38bdf8", icon: Zap },
+  { id: "edgex",   name: "Edge",     subtitle: "Over/Under threshold engine",      badges: ["Guide", "Video"],        color: "#fbbf24", icon: Activity },
+  { id: "digitx",  name: "Digit",    subtitle: "Even/Odd pattern intelligence",    badges: ["Guide"],                 color: "#34d399", icon: CircleDot },
+  { id: "accux",   name: "Accu",     subtitle: "Compound accumulator growth",      badges: ["Guide"],                 color: "#c084fc", icon: Target },
+  { id: "risex",   name: "Rise",     subtitle: "Automated Rise/Fall execution",    badges: ["Guide"],                 color: "#f472b6", icon: Bot,       warning: "Max 4 trades/session" },
   { id: "nexus",   name: "NexusBot",  subtitle: "Touch/No Touch automation",        badges: ["New"],                   color: "#06b6d4", icon: Crosshair },
-  { id: "scalp",   name: "ScalpX",    subtitle: "High-frequency digit scalping",    badges: ["New", "Auto"],           color: "#f97316", icon: Gauge },
+  { id: "scalp",   name: "Scalp",    subtitle: "High-frequency digit scalping",    badges: ["New", "Auto"],           color: "#f97316", icon: Gauge },
 ];
 
 // ─── Volatility Guide ────────────────────────────────────────────────────────
@@ -108,7 +108,7 @@ const STRATEGY_INFO: Record<string, { color: string; description: string; steps:
   },
   snipex: {
     color: "#38bdf8",
-    description: "SnipeX targets specific last-digit outcomes using frequency analysis across the last 65 ticks to find statistical edges for MATCH and DIFFER contracts.",
+    description: "Snipe targets specific last-digit outcomes using frequency analysis across the last 65 ticks to find statistical edges for MATCH and DIFFER contracts.",
     steps: [
       "Monitors the last digit (0–9) of every incoming price tick",
       "Calculates frequency distribution across a rolling 65-tick window",
@@ -119,7 +119,7 @@ const STRATEGY_INFO: Record<string, { color: string; description: string; steps:
   },
   edgex: {
     color: "#fbbf24",
-    description: "EdgeX trades Over/Under thresholds — you predict whether the last digit of the closing price will be over or under a specific barrier value.",
+    description: "Edge trades Over/Under thresholds — you predict whether the last digit of the closing price will be over or under a specific barrier value.",
     steps: [
       "Choose a barrier digit (0–9) and contract type: OVER or UNDER",
       "OVER wins when last digit > barrier; UNDER wins when last digit < barrier",
@@ -130,7 +130,7 @@ const STRATEGY_INFO: Record<string, { color: string; description: string; steps:
   },
   digitx: {
     color: "#34d399",
-    description: "DigitX predicts Even/Odd patterns in the last digit of tick prices, using statistical distribution analysis to find short-term biases.",
+    description: "Digit predicts Even/Odd patterns in the last digit of tick prices, using statistical distribution analysis to find short-term biases.",
     steps: [
       "Tracks whether each tick's last digit is Even (0,2,4,6,8) or Odd (1,3,5,7,9)",
       "Monitors streak patterns and distribution to detect short-term biases",
@@ -141,7 +141,7 @@ const STRATEGY_INFO: Record<string, { color: string; description: string; steps:
   },
   accux: {
     color: "#c084fc",
-    description: "AccuX trades Accumulator contracts that grow your stake by a fixed growth rate each tick the price stays within a tight barrier band.",
+    description: "Accu trades Accumulator contracts that grow your stake by a fixed growth rate each tick the price stays within a tight barrier band.",
     steps: [
       "Opens an Accumulator at your chosen growth rate (1%–5% per tick)",
       "The contract stays open as long as price stays inside the tick barrier",
@@ -152,7 +152,7 @@ const STRATEGY_INFO: Record<string, { color: string; description: string; steps:
   },
   risex: {
     color: "#f472b6",
-    description: "RiseX automates Rise/Fall trading using Fusion's AI direction signal, firing multiple sequential trades in a single session batch.",
+    description: "Rise automates Rise/Fall trading using Fusion's AI direction signal, firing multiple sequential trades in a single session batch.",
     steps: [
       "Uses BounceX tick momentum analysis to determine market direction",
       "Places CALL (Rise) contracts when momentum is strongly bullish",
@@ -174,7 +174,7 @@ const STRATEGY_INFO: Record<string, { color: string; description: string; steps:
   },
   shield: {
     color: "#10b981",
-    description: "ShieldX hedges by placing a CALL and a PUT simultaneously with symmetric barriers, aiming to have at least one side profit regardless of direction.",
+    description: "Shield hedges by placing a CALL and a PUT simultaneously with symmetric barriers, aiming to have at least one side profit regardless of direction.",
     steps: [
       "Places both a CALL (Higher) and PUT (Lower) contract at the same time",
       "Uses a small symmetric barrier offset on both sides",
@@ -185,7 +185,7 @@ const STRATEGY_INFO: Record<string, { color: string; description: string; steps:
   },
   scalp: {
     color: "#f97316",
-    description: "ScalpX fires rapid digit trades in a configurable batch — designed for high-frequency multi-contract execution across a single session.",
+    description: "Scalp fires rapid digit trades in a configurable batch — designed for high-frequency multi-contract execution across a single session.",
     steps: [
       "Set contract type (Match/Differ/Over/Under/Even/Odd), barrier, stake, count, and interval",
       "Fires N contracts in sequence with a configurable pause between each",
@@ -855,30 +855,30 @@ export default function DerivPage() {
   const hybridAutoRef      = useRef(false);
   const lastAutoTradeRef   = useRef(0);
 
-  // ── SnipeX
+  // ── Snipe
   const [tradexSymbol,  setTradexSymbol]  = useState("R_10");
   const [tradexType,    setTradexType]    = useState("DIGITMATCH");
   const [tradexBarrier, setTradexBarrier] = useState("1");
   const [tradexStake,   setTradexStake]   = useState("1");
 
-  // ── EdgeX
+  // ── Edge
   const [millxSymbol,  setMillxSymbol]  = useState("R_10");
   const [millxType,    setMillxType]    = useState("DIGITOVER");
   const [millxBarrier, setMillxBarrier] = useState("4");
   const [millxStake,   setMillxStake]   = useState("1");
 
-  // ── DigitX
+  // ── Digit
   const [digitSymbol,  setDigitSymbol]  = useState("R_10");
   const [digitType,    setDigitType]    = useState("DIGITEVEN");
   const [digitBarrier, setDigitBarrier] = useState("5");
   const [digitStake,   setDigitStake]   = useState("1");
 
-  // ── AccuX
+  // ── Accu
   const [accumSymbol, setAccumSymbol] = useState("1HZ10V");
   const [accumGrowth, setAccumGrowth] = useState(0.03);
   const [accumStake,  setAccumStake]  = useState("10");
 
-  // ── RiseX
+  // ── Rise
   const [botStake,      setBotStake]      = useState("1");
   const [tradeCount,    setTradeCount]    = useState(4);
   const [tradesRunning, setTradesRunning] = useState(false);
@@ -892,7 +892,7 @@ export default function DerivPage() {
   const [nexusBarrierOffset,  setNexusBarrierOffset]  = useState(0.5);
   const [nexusBuying,         setNexusBuying]         = useState<"touch" | "notouch" | null>(null);
 
-  // ── ShieldX
+  // ── Shield
   const [shieldMarket,        setShieldMarket]        = useState("R_100");
   const [shieldDuration,      setShieldDuration]      = useState(15);
   const [shieldStake,         setShieldStake]         = useState("1");
@@ -925,7 +925,7 @@ export default function DerivPage() {
   const [differsInstantActive,    setDiffersInstantActive]    = useState(false);
   const [differsLastAutoDigit,    setDiffersLastAutoDigit]    = useState<number | null>(null);
 
-  // ── ScalpX
+  // ── Scalp
   const [scalpSymbol,     setScalpSymbol]     = useState("R_10");
   const [scalpType,       setScalpType]       = useState("DIGITMATCH");
   const [scalpBarrier,    setScalpBarrier]    = useState("7");
@@ -956,7 +956,7 @@ export default function DerivPage() {
   const tradexSignal  = useDigitSignal(tradexDigits, 65);
   const signal        = useDigitSignal(digitHistory, 65);
 
-  // Live last digit for SnipeX (derived from latest quote)
+  // Live last digit for Snipe (derived from latest quote)
   const tradexLastQuote  = deriv.ticks[tradexSymbol]?.quote ?? null;
   const tradexLastDigit  = useMemo(() => {
     if (tradexLastQuote === null) return null;
@@ -985,7 +985,7 @@ export default function DerivPage() {
   const hybridConfidence = Math.min(92, Math.max(10, Math.round((hybridConf50 + hybridConf20) / 2)));
   const currentSpot      = hybridPrices[hybridPrices.length - 1] ?? 0;
 
-  // ShieldX confidence — low avg price-change vs barrier offset = stable = good for hedge
+  // Shield confidence — low avg price-change vs barrier offset = stable = good for hedge
   const shieldPrices = deriv.priceHistory[shieldMarket] || [];
   const shieldConf = useMemo(() => {
     if (shieldPrices.length < 8) return 50;
@@ -1007,7 +1007,7 @@ export default function DerivPage() {
     return Math.max(5, Math.min(95, Math.round(50 + (0.10 - freq) * 450)));
   }, [differsTicks, differsBarrier]);
 
-  // EdgeX ticks & confidence — % of digits above/below barrier
+  // Edge ticks & confidence — % of digits above/below barrier
   const edgeTicks = deriv.tickHistory[millxSymbol] || [];
   const edgeLastDigit = edgeTicks.length > 0 ? edgeTicks[edgeTicks.length - 1] : null;
   const edgeConf = useMemo(() => {
@@ -1020,7 +1020,7 @@ export default function DerivPage() {
     return Math.round((below / last.length) * 100);
   }, [edgeTicks, millxBarrier, millxType]);
 
-  // OVER 0 / UNDER 9 dedicated analysis (highest-probability EdgeX trades)
+  // OVER 0 / UNDER 9 dedicated analysis (highest-probability Edge trades)
   const edgeOver0Analysis = useMemo(() => {
     if (edgeTicks.length < 10) return null;
     const last50 = edgeTicks.slice(-50);
@@ -1047,7 +1047,7 @@ export default function DerivPage() {
     return { pct, streak, digit9Count, sample: last50.length };
   }, [edgeTicks]);
 
-  // ScalpX ticks for live digit grid
+  // Scalp ticks for live digit grid
   const scalpTicks = deriv.tickHistory[scalpSymbol] || [];
   const scalpLastDigit = scalpTicks.length > 0 ? scalpTicks[scalpTicks.length - 1] : null;
   const scalpConf = useMemo(() => {
@@ -1063,7 +1063,7 @@ export default function DerivPage() {
     return 50;
   }, [scalpTicks, scalpBarrier, scalpType]);
 
-  // SnipeX confidence — cold/hot digit rarity
+  // Snipe confidence — cold/hot digit rarity
   const snipexConf = useMemo(() => {
     if (!tradexSignal || tradexSignal.sampleSize < 5) return 50;
     const freq = tradexSignal.digitFreq.find((f: DigitFrequency) => f.digit === parseInt(tradexBarrier));
@@ -1072,7 +1072,7 @@ export default function DerivPage() {
     return Math.max(5, Math.min(95, Math.round(50 + (10 - freq.pct) * 4)));
   }, [tradexSignal, tradexBarrier, tradexType]);
 
-  // DigitX confidence — even/odd ratio
+  // Digit confidence — even/odd ratio
   const digitxConf = useMemo(() => {
     if (!signal || signal.sampleSize < 5) return 50;
     if (digitType === "DIGITEVEN") return Math.round(Math.max(5, Math.min(95, signal.evenPct)));
@@ -1083,7 +1083,7 @@ export default function DerivPage() {
     return Math.max(5, Math.min(95, Math.round(50 + (10 - freq.pct) * 4)));
   }, [signal, digitType, digitBarrier]);
 
-  // AccuX confidence — price stability (low stdev = good for accumulator)
+  // Accu confidence — price stability (low stdev = good for accumulator)
   const accuxConf = useMemo(() => {
     const prices = deriv.priceHistory[accumSymbol] || [];
     if (prices.length < 10) return 50;
@@ -1094,7 +1094,7 @@ export default function DerivPage() {
     return Math.max(10, Math.min(90, Math.round(90 - cv * 800)));
   }, [deriv.priceHistory, accumSymbol]);
 
-  // RiseX confidence — reuse hybridConfidence for HIGHER/LOWER direction
+  // Rise confidence — reuse hybridConfidence for HIGHER/LOWER direction
   const risexConf = hybridConfidence;
 
   // Nexus confidence — low price volatility = good for NO TOUCH
@@ -1147,7 +1147,7 @@ export default function DerivPage() {
     }
   }, [netPnL, riskMaxLoss]);
 
-  // Keep ShieldX refs current so async loops always read live values
+  // Keep Shield refs current so async loops always read live values
   useEffect(() => { shieldConfRef.current    = shieldConf;        }, [shieldConf]);
   useEffect(() => { shieldMinConfRef.current = shieldAutoMinConf; }, [shieldAutoMinConf]);
 
@@ -1226,7 +1226,7 @@ export default function DerivPage() {
     const s = parseFloat(accumStake) || 10;
     try {
       const r = await deriv.buyContract({ amount: s, basis: "stake", contract_type: "ACCU", currency: deriv.balance?.currency || "USD", growth_rate: accumGrowth, symbol: accumSymbol }, s);
-      showToast(`AccuX #${r.contract_id} running!`);
+      showToast(`Accu #${r.contract_id} running!`);
     } catch (e) { showToast(String(e), "error"); }
     finally { setBuying(false); }
   }, [deriv, accumStake, accumGrowth, accumSymbol]);
@@ -1281,7 +1281,7 @@ export default function DerivPage() {
     finally { setNexusBuying(null); }
   }, [deriv, nexusMarket, nexusDuration, nexusStake, nexusBarrierOffset, nexusBuying, riskStopped]);
 
-  // ── ShieldX handler
+  // ── Shield handler
   const buyShield = useCallback(async () => {
     if (shieldBuying || deriv.status !== "authorized" || riskStopped) {
       if (riskStopped) showToast("Risk limit reached — resume trading first.", "error");
@@ -1298,13 +1298,13 @@ export default function DerivPage() {
         deriv.buyContract({ ...base, contract_type: "CALL", amount: stake, barrier: `+${ho.toFixed(2)}` }, stake),
         deriv.buyContract({ ...base, contract_type: "PUT",  amount: stake, barrier: `-${lo.toFixed(2)}` }, stake),
       ]);
-      showToast(`ShieldX hedged! CALL+PUT · $${(stake * 2).toFixed(2)} total · #${r1.contract_id}`);
+      showToast(`Shield hedged! CALL+PUT · $${(stake * 2).toFixed(2)} total · #${r1.contract_id}`);
       setShieldLastResult("win");
     } catch (e) { showToast(String(e), "error"); setShieldLastResult("loss"); }
     finally { setShieldBuying(false); }
   }, [deriv, shieldMarket, shieldDuration, shieldStake, shieldBarrierOffset, shieldBuying, shieldRecovery, shieldLastResult, riskStopped]);
 
-  // ── ScalpX handler
+  // ── Scalp handler
   const runScalp = useCallback(async () => {
     if (scalpRunning || deriv.status !== "authorized" || riskStopped) {
       if (riskStopped) showToast("Risk limit reached — resume trading first.", "error");
@@ -1345,7 +1345,7 @@ export default function DerivPage() {
     setScalpRunning(false);
   }, [deriv, scalpSymbol, scalpType, scalpBarrier, scalpStake, scalpCount, scalpInterval, scalpRunning, riskStopped]);
 
-  // ── ShieldX auto-trade
+  // ── Shield auto-trade
   const runShieldAuto = useCallback(async () => {
     if (shieldAutoRunning || deriv.status !== "authorized" || riskStopped) {
       if (riskStopped) showToast("Risk limit reached — resume first.", "error");
@@ -1393,7 +1393,7 @@ export default function DerivPage() {
       }
     }
     setShieldAutoRunning(false);
-    showToast(`ShieldX auto complete · ${shieldAutoCount} rounds · check open contracts for P&L`);
+    showToast(`Shield auto complete · ${shieldAutoCount} rounds · check open contracts for P&L`);
   }, [shieldAutoRunning, shieldAutoCount, shieldMarket, shieldDuration, shieldStake, shieldBarrierOffset, deriv, riskStopped]);
 
   // ── DiffersX: get least-frequent digit from last N ticks
@@ -2098,7 +2098,7 @@ export default function DerivPage() {
                 <div className="flex items-center gap-2.5">
                   <div className="w-9 h-9 rounded-xl bg-sky-500/15 flex items-center justify-center"><Zap size={16} className="text-sky-400" /></div>
                   <div>
-                    <h2 className="text-base font-bold text-white tracking-tight">SnipeX Settings</h2>
+                    <h2 className="text-base font-bold text-white tracking-tight">Snipe Settings</h2>
                     <p className="text-[10px] text-gray-500">Precision digit targeting · Matches / Differs</p>
                   </div>
                 </div>
@@ -2221,7 +2221,7 @@ export default function DerivPage() {
 
               {/* Price Chart */}
               <div className={S.card}>
-                <MiniPriceChart prices={deriv.priceHistory[tradexSymbol] || []} color="#38bdf8" label="Live Price · SnipeX" />
+                <MiniPriceChart prices={deriv.priceHistory[tradexSymbol] || []} color="#38bdf8" label="Live Price · Snipe" />
               </div>
 
               {/* Confidence bar */}
@@ -2247,7 +2247,7 @@ export default function DerivPage() {
               <div className="flex items-center justify-between pt-1">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-2xl bg-amber-500/15 flex items-center justify-center"><Activity size={18} className="text-amber-400" /></div>
-                  <div><h2 className="text-lg font-bold text-white tracking-tight">EdgeX</h2><p className="text-[10px] text-gray-500">Over/Under digit threshold</p></div>
+                  <div><h2 className="text-lg font-bold text-white tracking-tight">Edge</h2><p className="text-[10px] text-gray-500">Over/Under digit threshold</p></div>
                 </div>
                 {isAuth && <span className="flex items-center gap-1.5 text-[10px] font-bold text-emerald-400 bg-emerald-400/8 border border-emerald-400/20 px-3 py-1 rounded-full"><span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />LIVE</span>}
               </div>
@@ -2258,7 +2258,7 @@ export default function DerivPage() {
                   {/* Header */}
                   <div className="flex items-center gap-2">
                     <Brain size={12} className="text-amber-400" />
-                    <span className="text-[10px] font-bold text-amber-300 uppercase tracking-wider">EdgeX Smart Analysis · Last {edgeOver0Analysis?.sample ?? 0} ticks</span>
+                    <span className="text-[10px] font-bold text-amber-300 uppercase tracking-wider">Edge Smart Analysis · Last {edgeOver0Analysis?.sample ?? 0} ticks</span>
                   </div>
 
                   {/* Recommendation banner */}
@@ -2415,7 +2415,7 @@ export default function DerivPage() {
 
               {/* Settings — index + stake only */}
               <div className={`${S.card} space-y-3`}>
-                <p className="text-[10px] font-bold text-amber-300 uppercase tracking-wider flex items-center gap-1.5"><Activity size={10} />EdgeX Settings</p>
+                <p className="text-[10px] font-bold text-amber-300 uppercase tracking-wider flex items-center gap-1.5"><Activity size={10} />Edge Settings</p>
                 <div>
                   <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Select Index</label>
                   <select className={S.sel} value={millxSymbol} onChange={e => setMillxSymbol(e.target.value)}>
@@ -2444,7 +2444,7 @@ export default function DerivPage() {
             <div className="p-5 space-y-4 max-w-[520px] mx-auto">
               <div className="flex items-center gap-3 pt-1">
                 <div className="w-10 h-10 rounded-2xl bg-emerald-500/15 flex items-center justify-center"><CircleDot size={18} className="text-emerald-400" /></div>
-                <div><h2 className="text-lg font-bold text-white tracking-tight">DigitX</h2><p className="text-[10px] text-gray-500">Even/Odd pattern intelligence engine</p></div>
+                <div><h2 className="text-lg font-bold text-white tracking-tight">Digit</h2><p className="text-[10px] text-gray-500">Even/Odd pattern intelligence engine</p></div>
               </div>
               {signal.signal !== "NEUTRAL" && (
                 <div className={`rounded-2xl p-4 border ${signal.signal === "EVEN" ? "border-emerald-500/25 bg-emerald-500/[0.07]" : "border-violet-500/25 bg-violet-500/[0.07]"}`}>
@@ -2498,7 +2498,7 @@ export default function DerivPage() {
 
               {/* Price Chart */}
               <div className={S.card}>
-                <MiniPriceChart prices={deriv.priceHistory[digitSymbol] || []} color="#34d399" label="Live Price · DigitX" />
+                <MiniPriceChart prices={deriv.priceHistory[digitSymbol] || []} color="#34d399" label="Live Price · Digit" />
               </div>
 
               {/* Confidence bar */}
@@ -2522,7 +2522,7 @@ export default function DerivPage() {
             <div className="p-5 space-y-4 max-w-[520px] mx-auto">
               <div className="flex items-center gap-3 pt-1">
                 <div className="w-10 h-10 rounded-2xl bg-purple-500/15 flex items-center justify-center"><Target size={18} className="text-purple-400" /></div>
-                <div><h2 className="text-lg font-bold text-white tracking-tight">AccuX</h2><p className="text-[10px] text-gray-500">Compound accumulator with configurable growth</p></div>
+                <div><h2 className="text-lg font-bold text-white tracking-tight">Accu</h2><p className="text-[10px] text-gray-500">Compound accumulator with configurable growth</p></div>
               </div>
               <div className={`${S.card} space-y-3`}>
                 <div>
@@ -2544,13 +2544,13 @@ export default function DerivPage() {
                   <Input className="bg-white/[0.04] border-white/[0.08] text-white h-9 rounded-xl" value={accumStake} onChange={e => setAccumStake(e.target.value)} type="number" min={1} step={1} />
                 </div>
                 <button className={`${S.btn} bg-purple-500 hover:bg-purple-400 text-white`} onClick={buyAccum} disabled={!isAuth || buying}>
-                  {buying ? <RefreshCw size={14} className="animate-spin" /> : <Play size={14} />}Start AccuX · {accumGrowth * 100}% Growth
+                  {buying ? <RefreshCw size={14} className="animate-spin" /> : <Play size={14} />}Start Accu · {accumGrowth * 100}% Growth
                 </button>
               </div>
 
               {/* Price Chart */}
               <div className={S.card}>
-                <MiniPriceChart prices={deriv.priceHistory[accumSymbol] || []} color="#c084fc" label="Live Price · AccuX" />
+                <MiniPriceChart prices={deriv.priceHistory[accumSymbol] || []} color="#c084fc" label="Live Price · Accu" />
               </div>
 
               {/* Confidence bar */}
@@ -2574,7 +2574,7 @@ export default function DerivPage() {
             <div className="p-5 space-y-4 max-w-[520px] mx-auto">
               <div className="flex items-center gap-3 pt-1">
                 <div className="w-10 h-10 rounded-2xl bg-pink-500/15 flex items-center justify-center"><Bot size={18} className="text-pink-400" /></div>
-                <div><h2 className="text-lg font-bold text-white tracking-tight">RiseX</h2><p className="text-[10px] text-gray-500">Automated Rise/Fall · 1:1 risk management</p></div>
+                <div><h2 className="text-lg font-bold text-white tracking-tight">Rise</h2><p className="text-[10px] text-gray-500">Automated Rise/Fall · 1:1 risk management</p></div>
               </div>
               {hybridMoves.length >= 5 && (
                 <div className={`rounded-2xl p-3.5 border ${hybridPrediction === "HIGHER" ? "border-emerald-500/20 bg-emerald-500/[0.07]" : "border-red-500/20 bg-red-500/[0.07]"}`}>
@@ -2632,7 +2632,7 @@ export default function DerivPage() {
 
               {/* Price Chart */}
               <div className={S.card}>
-                <MiniPriceChart prices={deriv.priceHistory[hybridMarket] || []} color="#f472b6" label="Live Price · RiseX" />
+                <MiniPriceChart prices={deriv.priceHistory[hybridMarket] || []} color="#f472b6" label="Live Price · Rise" />
               </div>
 
               {/* Confidence bar */}
@@ -2750,14 +2750,14 @@ export default function DerivPage() {
               <div className="flex items-center justify-between pt-1">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-2xl bg-emerald-500/15 flex items-center justify-center"><Shield size={18} className="text-emerald-400" /></div>
-                  <div><h2 className="text-lg font-bold text-white tracking-tight">ShieldX</h2><p className="text-[10px] text-gray-500">Smart hedge · simultaneous CALL + PUT</p></div>
+                  <div><h2 className="text-lg font-bold text-white tracking-tight">Shield</h2><p className="text-[10px] text-gray-500">Smart hedge · simultaneous CALL + PUT</p></div>
                 </div>
                 {isAuth && <span className="flex items-center gap-1.5 text-[10px] font-bold text-emerald-400 bg-emerald-400/8 border border-emerald-400/20 px-3 py-1 rounded-full"><span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />LIVE</span>}
               </div>
 
               {/* Price Chart */}
               <div className={S.card}>
-                <MiniPriceChart prices={deriv.priceHistory[shieldMarket] || []} color="#10b981" label="Live Price · ShieldX" />
+                <MiniPriceChart prices={deriv.priceHistory[shieldMarket] || []} color="#10b981" label="Live Price · Shield" />
               </div>
 
               {/* Config */}
@@ -2835,7 +2835,7 @@ export default function DerivPage() {
 
               {/* How it works */}
               <div className="rounded-2xl p-4 border border-emerald-500/15 bg-emerald-500/[0.05] text-[10px] text-gray-400 space-y-1.5">
-                <p className="text-emerald-300 font-semibold">How ShieldX hedges — and why you can lose both sides</p>
+                <p className="text-emerald-300 font-semibold">How Shield hedges — and why you can lose both sides</p>
                 <p>Places a <span className="text-emerald-400 font-bold">CALL</span> (wins if price rises past +offset) and a <span className="text-red-400 font-bold">PUT</span> (wins if price falls past −offset) at the same time.</p>
                 <p><span className="text-white font-bold">You lose both</span> when the market moves sideways and never reaches either barrier before the contract expires. This is the main risk.</p>
                 <p className="text-amber-300 font-semibold">Rule of thumb: only trade when confidence ≥ 65%. If it's below that, the market is too flat — lower your barrier offset or wait.</p>
@@ -2843,7 +2843,7 @@ export default function DerivPage() {
 
               <button className={`${S.btn} text-white bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500`} onClick={buyShield} disabled={!isAuth || shieldBuying}>
                 {shieldBuying ? <RefreshCw size={14} className="animate-spin" /> : <Shield size={14} />}
-                Place ShieldX Hedge · ${((shieldRecovery && shieldLastResult === "loss" ? (parseFloat(shieldStake) || 1) * 2 : (parseFloat(shieldStake) || 1)) * 2).toFixed(2)} total
+                Place Shield Hedge · ${((shieldRecovery && shieldLastResult === "loss" ? (parseFloat(shieldStake) || 1) * 2 : (parseFloat(shieldStake) || 1)) * 2).toFixed(2)} total
               </button>
 
               {/* Auto Trade Section */}
@@ -2892,14 +2892,14 @@ export default function DerivPage() {
               <div className="flex items-center justify-between pt-1">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-2xl bg-orange-500/15 flex items-center justify-center"><Gauge size={18} className="text-orange-400" /></div>
-                  <div><h2 className="text-lg font-bold text-white tracking-tight">ScalpX</h2><p className="text-[10px] text-gray-500">High-frequency digit scalping · auto batch</p></div>
+                  <div><h2 className="text-lg font-bold text-white tracking-tight">Scalp</h2><p className="text-[10px] text-gray-500">High-frequency digit scalping · auto batch</p></div>
                 </div>
                 {isAuth && <span className="flex items-center gap-1.5 text-[10px] font-bold text-emerald-400 bg-emerald-400/8 border border-emerald-400/20 px-3 py-1 rounded-full"><span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />LIVE</span>}
               </div>
 
               {/* Price Chart */}
               <div className={S.card}>
-                <MiniPriceChart prices={deriv.priceHistory[scalpSymbol] || []} color="#f97316" label="Live Price · ScalpX" />
+                <MiniPriceChart prices={deriv.priceHistory[scalpSymbol] || []} color="#f97316" label="Live Price · Scalp" />
               </div>
 
               {/* Live digit grid */}
@@ -3016,7 +3016,7 @@ export default function DerivPage() {
               {scalpRunning && (
                 <div className="rounded-2xl p-3.5 border border-orange-500/20 bg-orange-500/[0.07]">
                   <div className="flex items-center justify-between text-xs mb-2">
-                    <span className="text-orange-300 font-bold flex items-center gap-1.5"><RefreshCw size={11} className="animate-spin" />Running ScalpX…</span>
+                    <span className="text-orange-300 font-bold flex items-center gap-1.5"><RefreshCw size={11} className="animate-spin" />Running Scalp…</span>
                     <span className="text-gray-400 font-mono">{scalpResults.won + scalpResults.lost}/{scalpCount}</span>
                   </div>
                   <div className="h-1 bg-white/[0.06] rounded-full overflow-hidden">
