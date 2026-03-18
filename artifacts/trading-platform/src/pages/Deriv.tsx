@@ -306,7 +306,7 @@ function StrategyCard({ strategy, isActive, toggled, onToggle, onClick }: {
 
 // ─── LivePriceChart ───────────────────────────────────────────────────────────
 
-function LivePriceChart({ prices, higherOffset, lowerOffset }: { prices: number[]; higherOffset: number; lowerOffset: number }) {
+function LivePriceChart({ prices, barrier }: { prices: number[]; barrier: number | null }) {
   const last50 = prices.slice(-50);
 
   if (last50.length < 2) {
@@ -321,12 +321,12 @@ function LivePriceChart({ prices, higherOffset, lowerOffset }: { prices: number[
   const cur  = last50[last50.length - 1];
   const prev = last50[last50.length - 2];
   const up   = cur >= prev;
-  const hB   = cur + higherOffset;
-  const lB   = cur - lowerOffset;
+  const aboveBarrier = barrier !== null ? cur > barrier : null;
 
   const W = 500; const H = 110;
-  const mn = Math.min(...last50, lB) - (cur * 0.0001);
-  const mx = Math.max(...last50, hB) + (cur * 0.0001);
+  const pad = cur * 0.0008;
+  const mn = Math.min(...last50, barrier ?? cur) - pad;
+  const mx = Math.max(...last50, barrier ?? cur) + pad;
   const rng = mx - mn || 1;
 
   const tx = (i: number) => (i / (last50.length - 1)) * W;
@@ -337,6 +337,10 @@ function LivePriceChart({ prices, higherOffset, lowerOffset }: { prices: number[
 
   const lastX = tx(last50.length - 1);
   const lastY = ty(cur);
+
+  const lineColor  = barrier === null ? (up ? "#a78bfa" : "#f87171") : aboveBarrier ? "#34d399" : "#f87171";
+  const fillColor  = barrier === null ? (up ? "#a78bfa" : "#f87171") : aboveBarrier ? "#34d399" : "#f87171";
+  const dotBg      = aboveBarrier === true ? "#064e3b" : aboveBarrier === false ? "#7f1d1d" : "#4c1d95";
 
   return (
     <div>
@@ -360,8 +364,8 @@ function LivePriceChart({ prices, higherOffset, lowerOffset }: { prices: number[
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full overflow-visible" style={{ height: 110 }} preserveAspectRatio="none">
         <defs>
           <linearGradient id="chartGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={up ? "#a78bfa" : "#f87171"} stopOpacity={0.3} />
-            <stop offset="100%" stopColor={up ? "#a78bfa" : "#f87171"} stopOpacity={0} />
+            <stop offset="0%" stopColor={fillColor} stopOpacity={0.28} />
+            <stop offset="100%" stopColor={fillColor} stopOpacity={0} />
           </linearGradient>
           <filter id="glow">
             <feGaussianBlur stdDeviation="2" result="coloredBlur" />
@@ -369,40 +373,53 @@ function LivePriceChart({ prices, higherOffset, lowerOffset }: { prices: number[
           </filter>
         </defs>
 
-        {/* Barrier lines */}
-        <line x1={0} y1={ty(hB)} x2={W} y2={ty(hB)} stroke="#34d399" strokeWidth={1} strokeDasharray="5 4" opacity={0.6} />
-        <line x1={0} y1={ty(lB)} x2={W} y2={ty(lB)} stroke="#f87171" strokeWidth={1} strokeDasharray="5 4" opacity={0.6} />
-
-        {/* Barrier labels */}
-        <text x={4} y={ty(hB) - 4} fill="#34d399" fontSize={7.5} opacity={0.8}>+{higherOffset.toFixed(2)} Higher</text>
-        <text x={4} y={ty(lB) + 10} fill="#f87171" fontSize={7.5} opacity={0.8}>-{lowerOffset.toFixed(2)} Lower</text>
+        {/* Stationary barrier line — absolute price, never moves */}
+        {barrier !== null && (() => {
+          const by = ty(barrier);
+          return (
+            <>
+              <line x1={0} y1={by} x2={W} y2={by} stroke="#c4b5fd" strokeWidth={1.5} strokeDasharray="6 4" opacity={0.85} />
+              <rect x={W - 66} y={by - 9} width={66} height={12} rx={3} fill="#2e1065" opacity={0.9} />
+              <text x={W - 33} y={by + 0.5} textAnchor="middle" fill="#ddd6fe" fontSize={7.5} fontWeight="bold" fontFamily="monospace">⊕ {barrier.toFixed(3)}</text>
+            </>
+          );
+        })()}
 
         {/* Fill area */}
         <path d={fillD} fill="url(#chartGrad)" />
 
         {/* Price line */}
-        <path d={pathD} fill="none" stroke={up ? "#a78bfa" : "#f87171"} strokeWidth={1.8} />
+        <path d={pathD} fill="none" stroke={lineColor} strokeWidth={1.8} />
 
         {/* Tick dots (every 5th) */}
         {last50.map((q, i) => i % 5 === 0 && i < last50.length - 1 ? (
-          <circle key={i} cx={tx(i)} cy={ty(q)} r={1.5} fill={up ? "#a78bfa" : "#f87171"} opacity={0.4} />
+          <circle key={i} cx={tx(i)} cy={ty(q)} r={1.5} fill={lineColor} opacity={0.4} />
         ) : null)}
 
-        {/* Current price dot with pulse */}
-        <circle cx={lastX} cy={lastY} r={5} fill={up ? "#a78bfa" : "#f87171"} opacity={0.2} />
-        <circle cx={lastX} cy={lastY} r={3} fill={up ? "#a78bfa" : "#f87171"} filter="url(#glow)" />
+        {/* Current price dot */}
+        <circle cx={lastX} cy={lastY} r={5} fill={lineColor} opacity={0.2} />
+        <circle cx={lastX} cy={lastY} r={3} fill={lineColor} filter="url(#glow)" />
         <circle cx={lastX} cy={lastY} r={1.5} fill="white" />
 
         {/* Current price label */}
-        <rect x={lastX - 28} y={lastY - 18} width={56} height={13} rx={3} fill={up ? "#7c3aed" : "#dc2626"} opacity={0.9} />
+        <rect x={lastX - 28} y={lastY - 18} width={56} height={13} rx={3} fill={dotBg} opacity={0.9} />
         <text x={lastX} y={lastY - 8} textAnchor="middle" fill="white" fontSize={7.5} fontWeight="bold" fontFamily="monospace">{cur.toFixed(3)}</text>
       </svg>
 
       {/* Legend */}
       <div className="flex gap-4 mt-2 text-[9px] text-gray-600">
-        <span className="flex items-center gap-1.5"><span className="w-3 h-0.5 bg-violet-400 inline-block rounded" />Price</span>
-        <span className="flex items-center gap-1.5"><span className="w-3 h-px bg-emerald-400 inline-block" style={{ borderTop: "1px dashed #34d399" }} />Higher</span>
-        <span className="flex items-center gap-1.5"><span className="w-3 h-px bg-red-400 inline-block" style={{ borderTop: "1px dashed #f87171" }} />Lower</span>
+        <span className="flex items-center gap-1.5">
+          <span className="w-3 h-0.5 inline-block rounded" style={{ background: lineColor }} />Price
+        </span>
+        {barrier !== null && (
+          <span className="flex items-center gap-1.5">
+            <span className="w-3 h-px inline-block" style={{ borderTop: "1.5px dashed #c4b5fd" }} />
+            Barrier · {aboveBarrier
+              ? <span className="text-emerald-400 font-bold ml-0.5">ABOVE</span>
+              : <span className="text-red-400 font-bold ml-0.5">BELOW</span>}
+          </span>
+        )}
+        {barrier === null && <span className="text-gray-700">Lock a barrier to enable confidence tracking</span>}
       </div>
     </div>
   );
@@ -808,10 +825,7 @@ export default function DerivPage() {
   const [hybridDuration,     setHybridDuration]     = useState(15);
   const [hybridHigherStake,  setHybridHigherStake]  = useState("1");
   const [hybridLowerStake,   setHybridLowerStake]   = useState("1");
-  const [hybridBarrierType,  setHybridBarrierType]  = useState<"offset" | "absolute">("offset");
-  const [hybridHigherOffset, setHybridHigherOffset] = useState(0.12);
-  const [hybridLowerOffset,  setHybridLowerOffset]  = useState(0.12);
-  const [hybridHalfBarrier,  setHybridHalfBarrier]  = useState(false);
+  const [lockedBarrier,      setLockedBarrier]      = useState<number | null>(null);
   const [hybridAutoEnabled,  setHybridAutoEnabled]  = useState(false);
   const [hybridAutoMinConf,  setHybridAutoMinConf]  = useState(70);
   const [hybridAutoCount,    setHybridAutoCount]    = useState(5);
@@ -949,15 +963,34 @@ export default function DerivPage() {
   const hybridHCount     = useMemo(() => hybridMoves.filter(m => m === "H").length, [hybridMoves]);
   const hybridHPct       = hybridMoves.length > 0 ? Math.round((hybridHCount / hybridMoves.length) * 100) : 50;
   const hybridLPct       = 100 - hybridHPct;
-  const hybridPrediction: "HIGHER" | "LOWER" = hybridHPct >= hybridLPct ? "HIGHER" : "LOWER";
-  // Confidence = actual directional frequency (honest) averaged with short-window check
-  // e.g. 60% HIGHER over 50 ticks → 60%, not 75%. Avoids inflating weak signals.
-  const hybridMoves20    = hybridMoves.slice(-20);
-  const hybridH20Pct     = hybridMoves20.length > 0 ? Math.round(hybridMoves20.filter(m => m === "H").length / hybridMoves20.length * 100) : 50;
-  const hybridConf50     = hybridPrediction === "HIGHER" ? hybridHPct : hybridLPct;
-  const hybridConf20     = hybridPrediction === "HIGHER" ? hybridH20Pct : (100 - hybridH20Pct);
-  const hybridConfidence = hybridPrices.length < 50 ? 50 : Math.min(92, Math.max(10, Math.round((hybridConf50 + hybridConf20) / 2)));
   const currentSpot      = hybridPrices[hybridPrices.length - 1] ?? 0;
+
+  // When a barrier is locked: confidence = % of last 50 ticks above/below the barrier.
+  // When no barrier: fall back to tick-direction momentum.
+  const hybridBarrierAbovePct = useMemo(() => {
+    if (lockedBarrier === null || hybridPrices.length < 10) return null;
+    const last = hybridPrices.slice(-50);
+    return Math.round(last.filter(p => p > lockedBarrier).length / last.length * 100);
+  }, [hybridPrices, lockedBarrier]);
+
+  const hybridPrediction: "HIGHER" | "LOWER" = lockedBarrier !== null
+    ? ((hybridBarrierAbovePct ?? 50) >= 50 ? "HIGHER" : "LOWER")
+    : (hybridHPct >= hybridLPct ? "HIGHER" : "LOWER");
+
+  const hybridConfidence = useMemo(() => {
+    if (lockedBarrier !== null && hybridBarrierAbovePct !== null) {
+      // Barrier-relative confidence: distance from 50% = strength of position
+      const abv = hybridBarrierAbovePct;
+      return Math.min(95, Math.max(5, abv >= 50 ? abv : 100 - abv));
+    }
+    // Fallback: tick-direction momentum (no barrier set)
+    if (hybridPrices.length < 50) return 50;
+    const moves20   = hybridMoves.slice(-20);
+    const h20Pct    = moves20.length > 0 ? Math.round(moves20.filter(m => m === "H").length / moves20.length * 100) : 50;
+    const conf50    = hybridPrediction === "HIGHER" ? hybridHPct : hybridLPct;
+    const conf20    = hybridPrediction === "HIGHER" ? h20Pct : (100 - h20Pct);
+    return Math.min(92, Math.max(10, Math.round((conf50 + conf20) / 2)));
+  }, [lockedBarrier, hybridBarrierAbovePct, hybridPrices.length, hybridMoves, hybridPrediction, hybridHPct, hybridLPct]);
 
   // Shield confidence — low avg price-change vs barrier offset = stable = good for hedge
   const shieldPrices = deriv.priceHistory[shieldMarket] || [];
@@ -1246,37 +1279,37 @@ export default function DerivPage() {
   async function buyHybrid(direction: "higher" | "lower") {
     if (hybridFiringRef.current || deriv.status !== "authorized") return;
     if (riskStopped) { showToast("Risk limit reached — resume in the sidebar to continue.", "error"); return; }
+    if (!lockedBarrier) { showToast("Lock a barrier first before trading.", "error"); return; }
     hybridFiringRef.current = true;
     setHybridBuying(direction);
     try {
       const isH    = direction === "higher";
       const stake  = parseFloat(isH ? hybridHigherStake : hybridLowerStake) || 1;
-      const raw    = isH ? hybridHigherOffset : hybridLowerOffset;
-      const off    = hybridHalfBarrier ? raw / 2 : raw;
-      const barrier = isH ? `+${off.toFixed(2)}` : `-${off.toFixed(2)}`;
-      const r = await deriv.buyContract({ contract_type: isH ? "CALL" : "PUT", symbol: hybridMarket, duration: hybridDuration, duration_unit: "s", amount: stake, basis: "stake", currency: deriv.balance?.currency || "USD", barrier }, stake);
-      showToast(`${direction.toUpperCase()} #${r.contract_id} placed · $${r.buy_price.toFixed(2)}`);
+      // Pass the locked barrier as an absolute price level — stationary
+      const barrierStr = lockedBarrier.toFixed(3);
+      const r = await deriv.buyContract({ contract_type: isH ? "CALL" : "PUT", symbol: hybridMarket, duration: hybridDuration, duration_unit: "s", amount: stake, basis: "stake", currency: deriv.balance?.currency || "USD", barrier: barrierStr }, stake);
+      showToast(`${direction.toUpperCase()} #${r.contract_id} placed · barrier ${barrierStr}`);
     } catch (e) { showToast(String(e), "error"); }
     finally { hybridFiringRef.current = false; setHybridBuying(null); }
   }
 
   const buyHybridBoth = useCallback(async () => {
     if (hybridFiringRef.current || deriv.status !== "authorized") return;
+    if (!lockedBarrier) { showToast("Lock a barrier first before trading.", "error"); return; }
     hybridFiringRef.current = true; setHybridBuying("both");
     try {
-      const ho  = hybridHalfBarrier ? hybridHigherOffset / 2 : hybridHigherOffset;
-      const lo  = hybridHalfBarrier ? hybridLowerOffset  / 2 : hybridLowerOffset;
       const hs  = parseFloat(hybridHigherStake) || 1;
       const ls  = parseFloat(hybridLowerStake)  || 1;
+      const barrierStr = lockedBarrier.toFixed(3);
       const base = { symbol: hybridMarket, duration: hybridDuration, duration_unit: "s", basis: "stake", currency: deriv.balance?.currency || "USD" };
       await Promise.all([
-        deriv.buyContract({ ...base, contract_type: "CALL", amount: hs, barrier: `+${ho.toFixed(2)}` }, hs),
-        deriv.buyContract({ ...base, contract_type: "PUT",  amount: ls, barrier: `-${lo.toFixed(2)}` }, ls),
+        deriv.buyContract({ ...base, contract_type: "CALL", amount: hs, barrier: barrierStr }, hs),
+        deriv.buyContract({ ...base, contract_type: "PUT",  amount: ls, barrier: barrierStr }, ls),
       ]);
-      showToast("Higher & Lower placed!");
+      showToast(`Higher & Lower placed · barrier ${barrierStr}`);
     } catch (e) { showToast(String(e), "error"); }
     finally { hybridFiringRef.current = false; setHybridBuying(null); }
-  }, [deriv, hybridMarket, hybridDuration, hybridHigherStake, hybridLowerStake, hybridHigherOffset, hybridLowerOffset, hybridHalfBarrier]);
+  }, [deriv, hybridMarket, hybridDuration, hybridHigherStake, hybridLowerStake, lockedBarrier]);
 
   const buyDigit = useCallback(async (symbol: string, type: string, barrier: string, stake: string) => {
     setBuying(true);
@@ -1312,9 +1345,9 @@ export default function DerivPage() {
     for (let i = 0; i < n; i++) {
       if (stopTradesRef.current) break;
       const dir = hybridPrediction === "HIGHER" ? "CALL" : "PUT";
-      const off = dir === "CALL" ? `+${hybridHigherOffset.toFixed(2)}` : `-${hybridLowerOffset.toFixed(2)}`;
+      const barrierStr = lockedBarrier ? lockedBarrier.toFixed(3) : "+0.001";
       try {
-        const r = await deriv.buyContract({ contract_type: dir, symbol: hybridMarket, duration: hybridDuration, duration_unit: "s", amount: stake, basis: "stake", currency: deriv.balance?.currency || "USD", barrier: off }, stake);
+        const r = await deriv.buyContract({ contract_type: dir, symbol: hybridMarket, duration: hybridDuration, duration_unit: "s", amount: stake, basis: "stake", currency: deriv.balance?.currency || "USD", barrier: barrierStr }, stake);
         showToast(`Trade ${i+1}/${n} · #${r.contract_id}`);
         await new Promise(res => setTimeout(res, (hybridDuration + 3) * 1000));
         won++; pnl += stake * 0.9;
@@ -1322,7 +1355,7 @@ export default function DerivPage() {
       setTradeResults({ won, lost, pnl });
     }
     setTradesRunning(false);
-  }, [deriv, tradesRunning, tradeCount, botStake, hybridPrediction, hybridMarket, hybridDuration, hybridHigherOffset, hybridLowerOffset]);
+  }, [deriv, tradesRunning, tradeCount, botStake, hybridPrediction, hybridMarket, hybridDuration, lockedBarrier]);
 
   // ── Shield handler
   const buyShield = useCallback(async () => {
@@ -1683,9 +1716,6 @@ export default function DerivPage() {
 
   const isAuth     = deriv.status === "authorized";
   const connColor  = { authorized: "text-emerald-400", connecting: "text-amber-400", error: "text-red-400", disconnected: "text-gray-500", connected: "text-amber-400" }[deriv.status] || "text-gray-500";
-  const ho = hybridHalfBarrier ? hybridHigherOffset / 2 : hybridHigherOffset;
-  const lo = hybridHalfBarrier ? hybridLowerOffset  / 2 : hybridLowerOffset;
-
   // ─── JSX ────────────────────────────────────────────────────────────────────
 
   return (
@@ -2020,45 +2050,56 @@ export default function DerivPage() {
                 </div>
               </div>
 
-              {/* Barrier Config */}
+              {/* Stationary Barrier Lock */}
               <div className={S.card}>
                 <div className="flex items-center justify-between mb-3">
-                  <span className="text-xs font-semibold text-gray-300">Barrier Configuration</span>
-                  <label className="flex items-center gap-1.5 text-[10px] text-gray-500 cursor-pointer">
-                    <input type="checkbox" className="accent-violet-500 w-3 h-3" checked={hybridHalfBarrier} onChange={e => setHybridHalfBarrier(e.target.checked)} />
-                    Half Barrier
-                  </label>
+                  <span className="text-xs font-semibold text-gray-300">Price Barrier</span>
+                  {lockedBarrier !== null && (
+                    <button onClick={() => setLockedBarrier(null)} className="text-[9px] text-red-400 hover:text-red-300 font-bold border border-red-500/30 px-2 py-0.5 rounded-full transition-colors">Unlock</button>
+                  )}
                 </div>
-                <div className="flex rounded-xl overflow-hidden border border-white/[0.08] mb-4 w-fit">
-                  {(["offset","absolute"] as const).map(t => (
-                    <button key={t} onClick={() => setHybridBarrierType(t)} className={`px-4 py-1.5 text-[11px] font-bold capitalize transition-colors ${hybridBarrierType === t ? "bg-violet-500 text-white" : "text-gray-500 hover:text-gray-300"}`}>{t}</button>
-                  ))}
-                </div>
-                <div className="grid grid-cols-2 gap-5">
-                  <div>
-                    <div className="flex items-center gap-1.5 mb-2"><TrendingUp size={10} className="text-emerald-400" /><span className="text-[9px] font-bold text-emerald-400 uppercase tracking-wider">Higher Barrier</span></div>
-                    <div className="flex items-center gap-2 mb-1.5">
-                      <button onClick={() => setHybridHigherOffset(v => Math.max(0.01, Math.round((v - 0.01) * 100) / 100))} className="w-7 h-7 rounded-lg bg-white/[0.04] border border-white/[0.07] flex items-center justify-center text-gray-300 hover:bg-white/[0.08]"><ChevronDown size={12} /></button>
-                      <span className="flex-1 text-center font-mono text-base font-bold text-emerald-400">+{hybridHigherOffset.toFixed(2)}</span>
-                      <button onClick={() => setHybridHigherOffset(v => Math.round((v + 0.01) * 100) / 100)} className="w-7 h-7 rounded-lg bg-white/[0.04] border border-white/[0.07] flex items-center justify-center text-gray-300 hover:bg-white/[0.08]"><ChevronUp size={12} /></button>
-                    </div>
-                    {currentSpot > 0 && <div className="text-[9px] text-gray-600 text-center">Target @ {(currentSpot + ho).toFixed(3)}</div>}
+
+                {/* Spot vs Barrier display */}
+                <div className="grid grid-cols-2 gap-2 mb-3">
+                  <div className="rounded-xl p-2.5 border border-white/[0.07] bg-white/[0.02] text-center">
+                    <div className="text-[8px] text-gray-500 uppercase tracking-wider mb-1">Live Price</div>
+                    <div className="font-mono text-sm font-bold text-white">{currentSpot > 0 ? currentSpot.toFixed(3) : "—"}</div>
                   </div>
-                  <div>
-                    <div className="flex items-center gap-1.5 mb-2"><TrendingDown size={10} className="text-red-400" /><span className="text-[9px] font-bold text-red-400 uppercase tracking-wider">Lower Barrier</span></div>
-                    <div className="flex items-center gap-2 mb-1.5">
-                      <button onClick={() => setHybridLowerOffset(v => Math.max(0.01, Math.round((v - 0.01) * 100) / 100))} className="w-7 h-7 rounded-lg bg-white/[0.04] border border-white/[0.07] flex items-center justify-center text-gray-300 hover:bg-white/[0.08]"><ChevronDown size={12} /></button>
-                      <span className="flex-1 text-center font-mono text-base font-bold text-red-400">-{hybridLowerOffset.toFixed(2)}</span>
-                      <button onClick={() => setHybridLowerOffset(v => Math.round((v + 0.01) * 100) / 100)} className="w-7 h-7 rounded-lg bg-white/[0.04] border border-white/[0.07] flex items-center justify-center text-gray-300 hover:bg-white/[0.08]"><ChevronUp size={12} /></button>
+                  <div className={`rounded-xl p-2.5 border text-center transition-all ${lockedBarrier !== null ? "border-violet-500/30 bg-violet-500/[0.08]" : "border-white/[0.07] bg-white/[0.02]"}`}>
+                    <div className="text-[8px] text-gray-500 uppercase tracking-wider mb-1">Locked Barrier</div>
+                    <div className={`font-mono text-sm font-bold ${lockedBarrier !== null ? "text-violet-300" : "text-gray-600"}`}>
+                      {lockedBarrier !== null ? lockedBarrier.toFixed(3) : "—"}
                     </div>
-                    {currentSpot > 0 && <div className="text-[9px] text-gray-600 text-center">Target @ {(currentSpot - lo).toFixed(3)}</div>}
                   </div>
                 </div>
+
+                {/* Position indicator */}
+                {lockedBarrier !== null && currentSpot > 0 && (
+                  <div className={`rounded-xl px-3 py-2 mb-3 text-center text-[10px] font-bold border ${currentSpot > lockedBarrier ? "border-emerald-500/30 bg-emerald-500/[0.07] text-emerald-400" : "border-red-500/30 bg-red-500/[0.07] text-red-400"}`}>
+                    Price is {currentSpot > lockedBarrier ? "▲ ABOVE" : "▼ BELOW"} barrier
+                    <span className="ml-2 font-mono text-[9px] opacity-70">by {Math.abs(currentSpot - lockedBarrier).toFixed(3)}</span>
+                  </div>
+                )}
+
+                {/* Lock button */}
+                <button
+                  onClick={() => currentSpot > 0 && setLockedBarrier(currentSpot)}
+                  disabled={currentSpot === 0}
+                  className={`w-full rounded-xl py-2.5 text-[12px] font-bold flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-40 border ${lockedBarrier !== null ? "border-violet-500/40 bg-violet-500/10 text-violet-300 hover:bg-violet-500/20" : "border-violet-500/50 bg-violet-600/20 text-violet-200 hover:bg-violet-600/30"}`}
+                >
+                  <MousePointerClick size={12} />
+                  {lockedBarrier !== null ? "Re-lock to Current Price" : "Lock Barrier at Current Price"}
+                </button>
+                <p className="text-[8px] text-gray-600 text-center mt-2">
+                  {lockedBarrier !== null
+                    ? "Barrier is fixed — price moves above/below it. Confidence bar reflects % of ticks above barrier."
+                    : "Snap the barrier to the live spot price. It stays stationary while the market moves."}
+                </p>
               </div>
 
               {/* Live Price Chart */}
               <div className={S.card}>
-                <LivePriceChart prices={hybridPrices} higherOffset={ho} lowerOffset={lo} />
+                <LivePriceChart prices={hybridPrices} barrier={lockedBarrier} />
               </div>
 
               {/* H/L Stats */}
@@ -2111,7 +2152,7 @@ export default function DerivPage() {
                   {/* Confidence bar */}
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-[9px] text-gray-500 mb-1">
-                      <span className="uppercase tracking-wider">Directional Bias (20 + 50 tick avg)</span>
+                      <span className="uppercase tracking-wider">{lockedBarrier !== null ? "Ticks Above Barrier (last 50)" : "Directional Bias (20 + 50 tick avg)"}</span>
                       <span>{hybridConfidence >= 65 ? "Strong bias" : hybridConfidence >= 55 ? "Moderate bias" : "Near random — wait"}</span>
                     </div>
                     <div className="relative h-2.5 bg-white/[0.06] rounded-full overflow-hidden">
@@ -2120,7 +2161,12 @@ export default function DerivPage() {
                         style={{ width: `${hybridConfidence}%`, background: hybridConfidence >= 65 ? "linear-gradient(90deg,#10b98160,#10b981)" : hybridConfidence >= 55 ? "linear-gradient(90deg,#f59e0b60,#f59e0b)" : "linear-gradient(90deg,#ef444460,#ef4444)" }}
                       />
                     </div>
-                    <div className="text-[8px] text-gray-600 mt-0.5">{hybridConfidence}% of recent ticks went {hybridPrediction.toLowerCase()} · auto threshold at {hybridAutoMinConf}% · {hybridAutoFired}/{hybridAutoCount} fired</div>
+                    <div className="text-[8px] text-gray-600 mt-0.5">
+                      {lockedBarrier !== null
+                        ? <>{hybridBarrierAbovePct ?? "—"}% of ticks above barrier {lockedBarrier.toFixed(3)} · auto at {hybridAutoMinConf}% · {hybridAutoFired}/{hybridAutoCount} fired</>
+                        : <>{hybridConfidence}% of recent ticks went {hybridPrediction.toLowerCase()} · auto threshold at {hybridAutoMinConf}% · {hybridAutoFired}/{hybridAutoCount} fired</>
+                      }
+                    </div>
                   </div>
                 </motion.div>
               )}
