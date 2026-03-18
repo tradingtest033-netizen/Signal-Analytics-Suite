@@ -93,6 +93,12 @@ export function useDerivWS() {
 
   const pendingCallbacks = useRef<Map<string, (msg: Record<string, unknown>) => void>>(new Map());
   const reqId = useRef(1);
+  // Track which contract IDs already have an active POC subscription so we
+  // never double-subscribe (which causes duplicate settlement messages)
+  const pocSubscribedIds = useRef<Set<number>>(new Set());
+  // Track which contract IDs have already been recorded in recentTrades so
+  // duplicate settlement messages don't create extra history entries
+  const settledIds = useRef<Set<number>>(new Set());
   const sessionConfig = useRef<{
     app_id: number;
     token: string;
@@ -220,9 +226,13 @@ export function useDerivWS() {
           }));
         return [...stillOpen, ...fresh];
       });
-      // Re-subscribe to live settlement for every open contract
+      // Subscribe to live settlement only for contracts not already subscribed
       contracts.forEach(c => {
-        send({ proposal_open_contract: 1, contract_id: c.contract_id as number, subscribe: 1 });
+        const cid = c.contract_id as number;
+        if (!pocSubscribedIds.current.has(cid)) {
+          pocSubscribedIds.current.add(cid);
+          send({ proposal_open_contract: 1, contract_id: cid, subscribe: 1 });
+        }
       });
     }
 
@@ -235,6 +245,11 @@ export function useDerivWS() {
       const isSettled = !!(poc.is_sold) || !!(poc.is_expired) || pocStatus === "won" || pocStatus === "lost";
 
       if (isSettled) {
+        // Ignore duplicate settlement messages for the same contract
+        if (settledIds.current.has(cid)) return;
+        settledIds.current.add(cid);
+        pocSubscribedIds.current.delete(cid); // allow re-subscription if same contract ID reused
+
         const profit = poc.profit as number;
         const newTrade: DerivTrade = {
           transaction_id: poc.transaction_ids
@@ -251,7 +266,7 @@ export function useDerivWS() {
         };
         setRecentTrades(trades => [newTrade, ...trades].slice(0, 50));
         setOpenContracts(prev => prev.filter(c => c.contract_id !== cid));
-        // Refresh balance immediately when a contract settles
+        // Refresh balance once per settled contract
         send({ balance: 1 });
       } else {
         setOpenContracts(prev => {
@@ -421,6 +436,8 @@ export function useDerivWS() {
     setBalance(null);
     setError(null);
     pendingCallbacks.current.clear();
+    pocSubscribedIds.current.clear();
+    settledIds.current.clear();
 
     if (sessionConfig.current) {
       sessionConfig.current = { ...sessionConfig.current, token };
@@ -499,8 +516,11 @@ export function useDerivWS() {
         if (!buy) return reject("No buy response from server");
         const contractId = buy.contract_id as number;
         resolve({ contract_id: contractId, buy_price: buy.buy_price as number });
-        // Subscribe to live settlement updates immediately
-        send({ proposal_open_contract: 1, contract_id: contractId, subscribe: 1 });
+        // Subscribe to live settlement — only once per contract ID
+        if (!pocSubscribedIds.current.has(contractId)) {
+          pocSubscribedIds.current.add(contractId);
+          send({ proposal_open_contract: 1, contract_id: contractId, subscribe: 1 });
+        }
         // Aggressive portfolio polls as a fallback safety net — clears any contract
         // that slips through if the proposal_open_contract subscription is missed.
         // Short intervals catch 1-tick contracts that settle in ~1s.
