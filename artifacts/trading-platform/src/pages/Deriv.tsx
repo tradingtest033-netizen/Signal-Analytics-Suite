@@ -12,7 +12,7 @@ import {
   LayoutDashboard, LineChart, FlaskConical, Settings2, Radio,
   Sparkles, StopCircle, X, Check, Wrench, ShieldCheck,
   Gauge, Repeat2, Shield, Timer, Ban, Minus, Hash,
-  BarChart2, Brain, Shuffle, Flame, MousePointerClick,
+  BarChart2, Brain, Shuffle, Flame, MousePointerClick, AlertTriangle,
 } from "lucide-react";
 
 // ─── Markets & Config ────────────────────────────────────────────────────────
@@ -849,6 +849,15 @@ export default function DerivPage() {
   const [accumStake,       setAccumStake]       = useState("10");
   const [accumTpEnabled,   setAccumTpEnabled]   = useState(false);
   const [accumTakeProfit,  setAccumTakeProfit]  = useState("2.00");
+  const [accumAutoEnabled, setAccumAutoEnabled] = useState(false);
+  const [accumAutoCount,   setAccumAutoCount]   = useState(3);
+  const [accumAutoRunning, setAccumAutoRunning] = useState(false);
+  const [accumAutoResults, setAccumAutoResults] = useState({ done: 0, won: 0, lost: 0, pnl: 0 });
+  const accumAutoRunningRef = useRef(false);
+  const accumAutoStopRef    = useRef(false);
+  // Always-fresh refs so async auto-loop can read latest contract state
+  const openContractsRef  = useRef(deriv.openContracts);
+  const recentTradesRef   = useRef(deriv.recentTrades);
 
   // ── Rise
   const [botStake,      setBotStake]      = useState("1");
@@ -1249,6 +1258,10 @@ export default function DerivPage() {
     }
   }, [deriv.openContracts, accumTpEnabled, accumTakeProfit]);
 
+  // Keep live refs in sync so async auto-loop always reads fresh state
+  useEffect(() => { openContractsRef.current = deriv.openContracts; }, [deriv.openContracts]);
+  useEffect(() => { recentTradesRef.current  = deriv.recentTrades;  }, [deriv.recentTrades]);
+
   // DiffersX — track last digit for glow animation
   useEffect(() => {
     if (differsTicks.length === 0) return;
@@ -1367,6 +1380,90 @@ export default function DerivPage() {
     } catch (e) { showToast(String(e), "error"); }
     finally { setBuying(false); }
   }, [deriv, accumStake, accumGrowth, accumSymbol]);
+
+  // Poll until a contract settles (leaves openContracts), then return win/loss
+  const waitForSettlement = useCallback((contractId: number, timeoutMs = 300_000): Promise<"won" | "lost" | "timeout"> => {
+    return new Promise(resolve => {
+      const start = Date.now();
+      const iv = setInterval(() => {
+        if (accumAutoStopRef.current)                { clearInterval(iv); resolve("timeout"); return; }
+        if (Date.now() - start > timeoutMs)          { clearInterval(iv); resolve("timeout"); return; }
+        const stillOpen = openContractsRef.current.some(c => c.contract_id === contractId);
+        if (!stillOpen) {
+          clearInterval(iv);
+          // Give recentTrades one extra tick to update before reading result
+          setTimeout(() => {
+            const trade = recentTradesRef.current.find(t => t.contract_id === contractId);
+            resolve(trade && (trade.profit ?? 0) > 0 ? "won" : "lost");
+          }, 1200);
+        }
+      }, 600);
+    });
+  }, []);
+
+  const runVaultAuto = useCallback(async () => {
+    if (accumAutoRunningRef.current || deriv.status !== "authorized") return;
+    if (!accumTpEnabled) {
+      showToast("Enable Take Profit first — auto-mode uses TP hit to advance to the next trade.", "error");
+      return;
+    }
+    const tp    = parseFloat(accumTakeProfit);
+    const stake = parseFloat(accumStake) || 10;
+    if (isNaN(tp) || tp <= 0) { showToast("Set a valid Take Profit amount first.", "error"); return; }
+
+    accumAutoRunningRef.current = true;
+    accumAutoStopRef.current    = false;
+    setAccumAutoRunning(true);
+    setAccumAutoResults({ done: 0, won: 0, lost: 0, pnl: 0 });
+
+    const n = accumAutoCount;
+    let won = 0, lost = 0, pnl = 0;
+
+    for (let i = 0; i < n; i++) {
+      if (accumAutoStopRef.current) break;
+
+      // ── Fire the accumulator
+      let contractId: number;
+      try {
+        const r = await deriv.buyContract({
+          amount: stake, basis: "stake", contract_type: "ACCU",
+          currency: deriv.balance?.currency || "USD",
+          growth_rate: accumGrowth, symbol: accumSymbol,
+        }, stake);
+        contractId = r.contract_id;
+        showToast(`Vault Auto ${i + 1}/${n} · #${contractId} running…`);
+      } catch (e) {
+        showToast(`Vault Auto ${i + 1} failed to start: ${String(e)}`, "error");
+        break;
+      }
+
+      // ── Wait for TP sell or knock-out
+      const result = await waitForSettlement(contractId);
+
+      if (result === "timeout") {
+        showToast(`Vault Auto ${i + 1}: timed out — stopping run.`, "error");
+        break;
+      }
+
+      if (result === "won") {
+        won++; pnl += tp;
+        showToast(`Vault Auto ${i + 1}/${n} TP hit · +$${tp.toFixed(2)}`);
+      } else {
+        lost++; pnl -= stake;
+        showToast(`Vault Auto ${i + 1}/${n} knocked out · -$${stake.toFixed(2)}`, "error");
+      }
+
+      setAccumAutoResults({ done: i + 1, won, lost, pnl });
+
+      // Brief pause between trades
+      if (i < n - 1 && !accumAutoStopRef.current) {
+        await new Promise(res => setTimeout(res, 900));
+      }
+    }
+
+    accumAutoRunningRef.current = false;
+    setAccumAutoRunning(false);
+  }, [deriv, accumAutoCount, accumGrowth, accumSymbol, accumStake, accumTpEnabled, accumTakeProfit, waitForSettlement, showToast]);
 
   const runNTrades = useCallback(async () => {
     if (tradesRunning || deriv.status !== "authorized") return;
@@ -2902,9 +2999,112 @@ export default function DerivPage() {
                   )}
                 </div>
 
-                <button className={`${S.btn} bg-purple-500 hover:bg-purple-400 text-white`} onClick={buyAccum} disabled={!isAuth || buying}>
+                <button className={`${S.btn} bg-purple-500 hover:bg-purple-400 text-white`} onClick={buyAccum} disabled={!isAuth || buying || accumAutoRunning}>
                   {buying ? <RefreshCw size={14} className="animate-spin" /> : <Play size={14} />}Start Vault · {accumGrowth * 100}% Growth{accumTpEnabled ? ` · TP $${accumTakeProfit}` : ""}
                 </button>
+              </div>
+
+              {/* ── Auto-Trade section */}
+              <div className={`${S.card} space-y-3`}>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-[11px] font-bold text-white flex items-center gap-1.5"><Zap size={11} className="text-purple-400" />Auto-Trade</p>
+                    <p className="text-[9px] text-gray-500">Fires N trades in sequence — next starts after TP is hit</p>
+                  </div>
+                  <button onClick={() => setAccumAutoEnabled(v => !v)} className="shrink-0">
+                    {accumAutoEnabled
+                      ? <ToggleRight size={22} className="text-purple-400" />
+                      : <ToggleLeft  size={22} className="text-gray-600" />}
+                  </button>
+                </div>
+
+                {accumAutoEnabled && (
+                  <div className="space-y-3 pt-1 border-t border-white/[0.06]">
+                    {!accumTpEnabled && (
+                      <div className="flex items-center gap-2 text-[10px] text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-xl px-3 py-2">
+                        <AlertTriangle size={11} className="shrink-0" />Take Profit must be enabled — auto-mode uses TP hit to advance each trade.
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Number of trades</label>
+                      <div className="flex gap-1.5 items-center">
+                        <Input
+                          className="bg-white/[0.04] border-white/[0.08] text-white h-9 rounded-xl flex-1"
+                          type="number" min={1} max={50} step={1}
+                          value={accumAutoCount}
+                          onChange={e => setAccumAutoCount(Math.max(1, parseInt(e.target.value) || 1))}
+                          disabled={accumAutoRunning}
+                        />
+                        {[3, 5, 10, 20].map(v => (
+                          <button key={v}
+                            onClick={() => setAccumAutoCount(v)}
+                            disabled={accumAutoRunning}
+                            className={`text-[10px] font-bold px-2.5 h-9 rounded-xl border transition-all ${accumAutoCount === v ? "bg-purple-500/20 text-purple-300 border-purple-500/40" : "bg-white/[0.04] text-gray-400 border-white/[0.07] hover:border-purple-500/30"}`}
+                          >{v}</button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Progress bar while running */}
+                    {accumAutoRunning && (
+                      <div className="space-y-1.5">
+                        <div className="flex justify-between text-[9px] text-gray-400">
+                          <span>Trade {accumAutoResults.done}/{accumAutoCount}</span>
+                          <span className={accumAutoResults.pnl >= 0 ? "text-emerald-400" : "text-red-400"}>
+                            P&L {accumAutoResults.pnl >= 0 ? "+" : ""}{accumAutoResults.pnl.toFixed(2)}
+                          </span>
+                        </div>
+                        <div className="h-2 bg-white/[0.06] rounded-full overflow-hidden">
+                          <div className="h-full rounded-full bg-gradient-to-r from-purple-500 to-purple-400 transition-all duration-500"
+                            style={{ width: `${(accumAutoResults.done / accumAutoCount) * 100}%` }} />
+                        </div>
+                        <div className="flex gap-3 text-[9px]">
+                          <span className="text-emerald-400">✓ {accumAutoResults.won} TP hit</span>
+                          <span className="text-red-400">✗ {accumAutoResults.lost} knocked out</span>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Finished summary */}
+                    {!accumAutoRunning && accumAutoResults.done > 0 && (
+                      <div className="rounded-xl border border-white/[0.07] bg-white/[0.03] px-3 py-2.5 space-y-0.5">
+                        <p className="text-[9px] text-gray-400 font-semibold uppercase tracking-wider">Last run summary</p>
+                        <div className="flex gap-4 text-[10px] mt-1">
+                          <span className="text-emerald-400">✓ {accumAutoResults.won} won</span>
+                          <span className="text-red-400">✗ {accumAutoResults.lost} lost</span>
+                          <span className={`font-bold ${accumAutoResults.pnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+                            {accumAutoResults.pnl >= 0 ? "+" : ""}{accumAutoResults.pnl.toFixed(2)}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex gap-2">
+                      {!accumAutoRunning ? (
+                        <button
+                          className={`${S.btn} flex-1 bg-purple-600 hover:bg-purple-500 text-white`}
+                          onClick={runVaultAuto}
+                          disabled={!isAuth || buying}
+                        >
+                          <Zap size={13} />Run {accumAutoCount} Auto Trades
+                        </button>
+                      ) : (
+                        <>
+                          <div className={`${S.btn} flex-1 bg-purple-900/40 text-purple-300 cursor-default border border-purple-500/20`}>
+                            <RefreshCw size={13} className="animate-spin" />Running {accumAutoResults.done}/{accumAutoCount}…
+                          </div>
+                          <button
+                            className="px-4 rounded-xl bg-red-500/15 border border-red-500/25 text-red-400 hover:bg-red-500/25 text-xs font-bold transition-colors"
+                            onClick={() => { accumAutoStopRef.current = true; }}
+                          >
+                            Stop
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Price Chart */}
