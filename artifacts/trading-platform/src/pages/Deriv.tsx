@@ -1529,16 +1529,20 @@ export default function DerivPage() {
 
       const p = getParams();
       try {
-        await deriv.buyContract({
-          contract_type: p.contract_type,
-          symbol: scalpSymbol,
-          duration: 1,
-          duration_unit: "t",
-          amount: stake,
-          basis: "stake",
-          currency: deriv.balance?.currency || "USD",
-          ...(p.barrier !== undefined ? { barrier: p.barrier } : {}),
-        }, stake);
+        // Race against a 6-second timeout — prevents hanging if Deriv doesn't ACK a buy
+        await Promise.race([
+          deriv.buyContract({
+            contract_type: p.contract_type,
+            symbol: scalpSymbol,
+            duration: 1,
+            duration_unit: "t",
+            amount: stake,
+            basis: "stake",
+            currency: deriv.balance?.currency || "USD",
+            ...(p.barrier !== undefined ? { barrier: p.barrier } : {}),
+          }, stake),
+          new Promise<never>((_, rej) => setTimeout(() => rej("no server response within 6s"), 6000)),
+        ]);
         won++;
         pnl += stake * 0.87;
         showToast(`⚡ Blitz ${i + 1}/${n} · ${p.contract_type}${p.barrier !== undefined ? ` ${p.barrier}` : ""}`);
@@ -1548,7 +1552,8 @@ export default function DerivPage() {
         showToast(`Blitz Auto ${i + 1} failed: ${String(e)}`, "error");
       }
       setBlitzAutoResults({ won, lost, pnl });
-      if (!blitzStopRef.current && i < n - 1) await new Promise(res => setTimeout(res, 400));
+      // Always wait 400ms between trades (including after last one, to avoid overlapping requests)
+      if (!blitzStopRef.current) await new Promise(res => setTimeout(res, 400));
     }
 
     setBlitzAutoRunning(false);
