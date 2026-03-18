@@ -1397,16 +1397,15 @@ export default function DerivPage() {
 
   // ── Blitz Auto-Bot handler
   const runBlitzAuto = useCallback(async () => {
-    if (blitzAutoRunning || !blitzAutoMode || deriv.status !== "authorized" || riskStopped) {
+    if (blitzAutoRunning || deriv.status !== "authorized" || riskStopped) {
       if (riskStopped) showToast("Risk limit reached — resume first.", "error");
-      if (!blitzAutoMode) showToast("Select an option first.", "error");
       return;
     }
     setBlitzAutoRunning(true);
     setBlitzAutoResults({ won: 0, lost: 0, pnl: 0 });
     blitzStopRef.current = false;
 
-    // ── 30-second pre-scan: watch digit frequencies, update best DIFFERS digit live
+    // ── 30-second scan: watch ALL option win rates live, update best digit continuously
     setBlitzScanPhase("scanning");
     setBlitzScanCountdown(30);
 
@@ -1416,13 +1415,11 @@ export default function DerivPage() {
         if (blitzStopRef.current) { clearInterval(iv); resolve(); return; }
         cd--;
         setBlitzScanCountdown(cd);
-        // For DIFFERS: live-update the best digit during the scan
-        if (blitzAutoMode === "DIFFERS") {
-          const ticks = scalpTicksRef.current.slice(-50);
-          if (ticks.length >= 20) {
-            const freqs = Array.from({ length: 10 }, (_, d) => ticks.filter(x => x === d).length);
-            setBlitzActiveDig(freqs.indexOf(Math.min(...freqs)));
-          }
+        // Continuously update best DIFFERS digit during scan
+        const ticks = scalpTicksRef.current.slice(-50);
+        if (ticks.length >= 20) {
+          const freqs = Array.from({ length: 10 }, (_, d) => ticks.filter(x => x === d).length);
+          setBlitzActiveDig(freqs.indexOf(Math.min(...freqs)));
         }
         if (cd <= 0) { clearInterval(iv); resolve(); }
       }, 1000);
@@ -1430,35 +1427,60 @@ export default function DerivPage() {
 
     if (blitzStopRef.current) { setBlitzAutoRunning(false); setBlitzScanPhase("idle"); return; }
 
-    // ── Trading phase: fire trades at 0.4s intervals
+    // ── Auto-select the highest win-rate option from final scan data
+    const finalTicks = scalpTicksRef.current.slice(-50);
+    const ft = finalTicks.length;
+    let bestMode = "OVER0";
+    let bestRate = 0;
+    let bestLabel = "OVER 0";
+
+    if (ft >= 20) {
+      const freqs   = Array.from({ length: 10 }, (_, d) => finalTicks.filter(x => x === d).length);
+      const minFreq = Math.min(...freqs);
+      const diffDig = freqs.indexOf(minFreq);
+      const opts = [
+        { id: "OVER0",   label: "OVER 0",                    rate: finalTicks.filter(x => x > 0).length / ft * 100, dig: -1 },
+        { id: "OVER1",   label: "OVER 1",                    rate: finalTicks.filter(x => x > 1).length / ft * 100, dig: -1 },
+        { id: "UNDER8",  label: "UNDER 8",                   rate: finalTicks.filter(x => x < 8).length / ft * 100, dig: -1 },
+        { id: "UNDER9",  label: "UNDER 9",                   rate: finalTicks.filter(x => x < 9).length / ft * 100, dig: -1 },
+        { id: "DIFFERS", label: `DIFFERS ${diffDig}`,        rate: (1 - minFreq / ft) * 100,                         dig: diffDig },
+      ].sort((a, b) => b.rate - a.rate);
+      bestMode  = opts[0].id;
+      bestRate  = opts[0].rate;
+      bestLabel = opts[0].label;
+      if (opts[0].dig >= 0) setBlitzActiveDig(opts[0].dig);
+    }
+
+    setBlitzAutoMode(bestMode);
+    showToast(`Blitz → ${bestLabel} · ${bestRate.toFixed(0)}% win rate`);
+
+    // ── Trading phase: fire trades at 0.4s intervals using auto-selected mode
     setBlitzScanPhase("trading");
 
-    // Helper: get contract params — re-evaluates best digit on every DIFFERS trade
+    // Helper: get contract params for the auto-selected mode
     const getParams = (): { contract_type: string; barrier?: string } => {
-      if (blitzAutoMode === "OVER0")   return { contract_type: "DIGITOVER",  barrier: "0" };
-      if (blitzAutoMode === "OVER1")   return { contract_type: "DIGITOVER",  barrier: "1" };
-      if (blitzAutoMode === "UNDER8")  return { contract_type: "DIGITUNDER", barrier: "8" };
-      if (blitzAutoMode === "UNDER9")  return { contract_type: "DIGITUNDER", barrier: "9" };
-      // DIFFERS — re-evaluate best digit from live data
+      if (bestMode === "OVER0")   return { contract_type: "DIGITOVER",  barrier: "0" };
+      if (bestMode === "OVER1")   return { contract_type: "DIGITOVER",  barrier: "1" };
+      if (bestMode === "UNDER8")  return { contract_type: "DIGITUNDER", barrier: "8" };
+      if (bestMode === "UNDER9")  return { contract_type: "DIGITUNDER", barrier: "9" };
+      // DIFFERS — re-evaluate best digit from live data on every trade
       const ticks = scalpTicksRef.current.slice(-50);
       const freqs = Array.from({ length: 10 }, (_, d) => ticks.filter(x => x === d).length);
-      const min   = Math.min(...freqs);
-      const dig   = freqs.indexOf(min);
+      const dig   = freqs.indexOf(Math.min(...freqs));
       setBlitzActiveDig(dig);
       return { contract_type: "DIGITDIFF", barrier: String(dig) };
     };
 
-    // Helper: check if current option is still strong enough to keep trading
+    // Helper: check if the auto-selected option is still strong enough to keep trading
     const isStillValid = (): boolean => {
       const ticks = scalpTicksRef.current.slice(-50);
       if (ticks.length < 20) return true;
       const n = ticks.length;
-      if (blitzAutoMode === "OVER0")   return ticks.filter(x => x > 0).length / n >= 0.82;
-      if (blitzAutoMode === "OVER1")   return ticks.filter(x => x > 1).length / n >= 0.72;
-      if (blitzAutoMode === "UNDER8")  return ticks.filter(x => x < 8).length / n >= 0.72;
-      if (blitzAutoMode === "UNDER9")  return ticks.filter(x => x < 9).length / n >= 0.82;
-      if (blitzAutoMode === "DIFFERS") {
-        // Stop if the best differs digit now appears more than 12% of the time
+      if (bestMode === "OVER0")   return ticks.filter(x => x > 0).length / n >= 0.82;
+      if (bestMode === "OVER1")   return ticks.filter(x => x > 1).length / n >= 0.72;
+      if (bestMode === "UNDER8")  return ticks.filter(x => x < 8).length / n >= 0.72;
+      if (bestMode === "UNDER9")  return ticks.filter(x => x < 9).length / n >= 0.82;
+      if (bestMode === "DIFFERS") {
         const freqs = Array.from({ length: 10 }, (_, d) => ticks.filter(x => x === d).length / n * 100);
         return Math.min(...freqs) <= 12;
       }
@@ -1508,7 +1530,7 @@ export default function DerivPage() {
 
     setBlitzAutoRunning(false);
     setBlitzScanPhase("idle");
-  }, [blitzAutoRunning, blitzAutoMode, blitzAutoCount, blitzAutoStake, deriv, scalpSymbol, riskStopped, showToast]);
+  }, [blitzAutoRunning, blitzAutoCount, blitzAutoStake, deriv, scalpSymbol, riskStopped, showToast]);
 
   // ── Scalp handler
   const runScalp = useCallback(async () => {
@@ -3139,10 +3161,10 @@ export default function DerivPage() {
                   <button
                     className={`${S.btn} text-white ${blitzAutoRunning ? "bg-orange-700" : "bg-orange-500 hover:bg-orange-400"}`}
                     onClick={runBlitzAuto}
-                    disabled={!isAuth || blitzAutoRunning || !blitzAutoMode}>
+                    disabled={!isAuth || blitzAutoRunning}>
                     {blitzAutoRunning
-                      ? <><RefreshCw size={13} className="animate-spin" />{blitzScanPhase === "scanning" ? `Scanning ${blitzScanCountdown}s…` : "Firing…"}</>
-                      : <><Zap size={13} />Start Auto ({blitzAutoCount} trades)</>}
+                      ? <><RefreshCw size={13} className="animate-spin" />{blitzScanPhase === "scanning" ? `Scanning ${blitzScanCountdown}s…` : `Firing ${blitzAutoMode ?? ""}…`}</>
+                      : <><Zap size={13} />Scan &amp; Auto-Pick ({blitzAutoCount} trades)</>}
                   </button>
                   <button
                     className={`${S.btn} bg-white/[0.05] border border-white/[0.08] text-gray-300 hover:bg-white/[0.09]`}
