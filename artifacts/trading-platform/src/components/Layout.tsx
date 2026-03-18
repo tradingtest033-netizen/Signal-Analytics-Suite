@@ -62,10 +62,10 @@ export function Layout({ children }: LayoutProps) {
             </svg>
           </div>
           <div>
-            <h1 className="font-bold text-[17px] leading-tight tracking-tight text-white">
-              Code<span className="text-violet-400">6ixai</span>
+            <h1 style={{ fontFamily: "'Orbitron', sans-serif" }} className="text-[13px] leading-tight font-black tracking-tight text-white">
+              Money<span className="bg-gradient-to-r from-violet-400 to-amber-400 bg-clip-text text-transparent">Matrix</span><span className="text-amber-400 text-[10px]">ai</span>
             </h1>
-            <p className="text-[9px] text-gray-500 uppercase tracking-[0.15em] font-mono">Pro Suite · 3.0</p>
+            <p className="text-[8px] text-gray-500 uppercase tracking-[0.15em] font-mono">Pro Analytics Suite</p>
           </div>
         </div>
 
@@ -131,7 +131,9 @@ export function Layout({ children }: LayoutProps) {
 
           {/* Mobile logo */}
           <div className="flex items-center gap-2 md:hidden">
-            <h1 className="font-bold text-base text-white">Code<span className="text-violet-400">6ixai</span></h1>
+            <h1 style={{ fontFamily: "'Orbitron', sans-serif" }} className="text-[12px] font-black text-white">
+              Money<span className="bg-gradient-to-r from-violet-400 to-amber-400 bg-clip-text text-transparent">Matrix</span><span className="text-amber-400 text-[9px]">ai</span>
+            </h1>
           </div>
 
           <div className="flex items-center gap-3">

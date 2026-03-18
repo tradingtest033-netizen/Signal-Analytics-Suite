@@ -154,8 +154,10 @@ export default function LoginPage() {
               </svg>
             </div>
             <div className="text-left">
-              <h1 className="font-bold text-2xl text-white leading-tight">Code<span className="text-violet-400">6ixai</span></h1>
-              <p className="text-[10px] text-gray-500 uppercase tracking-[0.18em] font-mono">Pro Suite · 3.0</p>
+              <h1 style={{ fontFamily: "'Orbitron', sans-serif" }} className="text-xl font-black text-white leading-tight">
+                Money<span className="bg-gradient-to-r from-violet-400 to-amber-400 bg-clip-text text-transparent">Matrix</span><span className="text-amber-400 text-[13px]">ai</span>
+              </h1>
+              <p className="text-[10px] text-gray-500 uppercase tracking-[0.18em] font-mono">Pro Analytics Suite</p>
             </div>
           </div>
           <p className="text-gray-400 text-sm">Create your platform account and connect your Deriv tokens</p>
@@ -410,7 +412,7 @@ export default function LoginPage() {
         </div>
 
         <p className="text-center text-[10px] text-gray-700 mt-5 font-mono">
-          CODE6IXAI PRO SUITE 3.0 · SECURE LOCAL AUTH
+          MONEYMATRIXAI · PRO ANALYTICS SUITE · SECURE LOCAL AUTH
         </p>
       </motion.div>
     </div>
