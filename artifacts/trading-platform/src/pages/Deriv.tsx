@@ -6,12 +6,12 @@ import type { DigitFrequency } from "@/hooks/useDigitSignal";
 import { Input } from "@/components/ui/input";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  TrendingUp, TrendingDown, Zap, Activity, Target, Layers, Bot, CircleDot,
+  TrendingUp, TrendingDown, Zap, Activity, Target, Layers, Bot,
   AlertCircle, RefreshCw, ToggleLeft, ToggleRight, ArrowUp, ArrowDown,
   ChevronUp, ChevronDown, Play, DollarSign, History,
   LayoutDashboard, LineChart, FlaskConical, Settings2, Radio,
   Sparkles, StopCircle, X, Check, Wrench, ShieldCheck,
-  Crosshair, Gauge, Repeat2, Shield, Timer, Ban, Minus, Hash,
+  Gauge, Repeat2, Shield, Timer, Ban, Minus, Hash,
   BarChart2, Brain, Shuffle, Flame, MousePointerClick,
 } from "lucide-react";
 
@@ -71,10 +71,7 @@ const STRATEGIES = [
   { id: "differs", name: "Diverge",   subtitle: "Digit Differs · confidence auto",  badges: ["Main", "Auto"],          color: "#e879f9", icon: Minus },
   { id: "snipex",  name: "Marksman",    subtitle: "Precision digit targeting",        badges: ["Guide", "Video"],        color: "#38bdf8", icon: Zap },
   { id: "edgex",   name: "Apex",     subtitle: "Over/Under threshold engine",      badges: ["Guide", "Video"],        color: "#fbbf24", icon: Activity },
-  { id: "digitx",  name: "Parity",    subtitle: "Even/Odd pattern intelligence",    badges: ["Guide"],                 color: "#34d399", icon: CircleDot },
   { id: "accux",   name: "Vault",     subtitle: "Compound accumulator growth",      badges: ["Guide"],                 color: "#c084fc", icon: Target },
-  { id: "risex",   name: "Surge",     subtitle: "Automated Rise/Fall execution",    badges: ["Guide"],                 color: "#f472b6", icon: Bot,       warning: "Max 4 trades/session" },
-  { id: "nexus",   name: "Nexus",  subtitle: "Touch/No Touch automation",        badges: ["New"],                   color: "#06b6d4", icon: Crosshair },
   { id: "scalp",   name: "Blitz",    subtitle: "High-frequency digit scalping",    badges: ["New", "Auto"],           color: "#f97316", icon: Gauge },
 ];
 
@@ -85,10 +82,7 @@ const VOLATILITY_GUIDE: Record<string, { best: string[]; avoid: string[]; why: s
   differs: { best: ["R_10","R_25","R_50"],             avoid: ["R_100","1HZ100V"], why: "Lower volatility = more consistent last-digit distribution, improving DIFFERS predictability." },
   snipex:  { best: ["R_10","R_25","R_50"],             avoid: ["R_100"],           why: "Moderate volatility gives stable last-digit patterns for MATCH/DIFFERS precision targeting." },
   edgex:   { best: ["R_50","R_75","1HZ50V","1HZ75V"], avoid: ["R_10"],            why: "Mid-to-high volatility provides sufficient price movement for OVER/UNDER thresholds." },
-  digitx:  { best: ["R_10","R_25","R_50"],             avoid: ["R_100"],           why: "Stable markets produce more balanced Even/Odd distributions for pattern analysis." },
   accux:   { best: ["R_10","R_25","1HZ10V"],           avoid: ["R_75","R_100"],    why: "Low volatility reduces knock-out risk on accumulator contracts. High vol can terminate early." },
-  risex:   { best: ["R_75","R_100","1HZ75V"],          avoid: ["R_10"],            why: "High volatility creates clear trending moves required for Rise/Fall sequential trades." },
-  nexus:   { best: ["R_25","R_50","1HZ25V"],           avoid: ["R_100"],           why: "Moderate volatility keeps NO TOUCH barriers safe. High vol risks premature barrier touch." },
   scalp:   { best: ["R_10","R_25"],                    avoid: ["R_100"],           why: "Fast 1-tick scalping benefits from stable, predictable last-digit output on low-volatility markets." },
 };
 
@@ -128,17 +122,6 @@ const STRATEGY_INFO: Record<string, { color: string; description: string; steps:
     ],
     risk: "Over/Under contracts have a built-in house edge reflected in payouts. Barrier selection significantly affects win probability — OVER 4 has ~55% win chance while OVER 7 has only ~25%. Adjust stakes accordingly.",
   },
-  digitx: {
-    color: "#34d399",
-    description: "Parity predicts Even/Odd patterns in the last digit of tick prices, using statistical distribution analysis to find short-term biases.",
-    steps: [
-      "Tracks whether each tick's last digit is Even (0,2,4,6,8) or Odd (1,3,5,7,9)",
-      "Monitors streak patterns and distribution to detect short-term biases",
-      "Executes DIGITEVEN or DIGITODD contracts based on the signal",
-      "Near 50/50 probability with a small broker edge built into payouts",
-    ],
-    risk: "Even/Odd outcomes are statistically near-random. Extended winning or losing streaks are both normal and expected. This strategy relies on short-term distribution anomalies that may not persist.",
-  },
   accux: {
     color: "#c084fc",
     description: "Vault trades Accumulator contracts that grow your stake by a fixed growth rate each tick the price stays within a tight barrier band.",
@@ -149,28 +132,6 @@ const STRATEGY_INFO: Record<string, { color: string; description: string; steps:
       "Higher growth rates mean tighter barriers and a higher per-tick knock-out risk",
     ],
     risk: "Accumulator contracts can terminate instantly if price touches the barrier even once. Higher growth rates significantly increase knock-out probability. Suitable only for short observation windows with money you can afford to lose entirely.",
-  },
-  risex: {
-    color: "#f472b6",
-    description: "Surge automates Rise/Fall trading using Fusion's AI direction signal, firing multiple sequential trades in a single session batch.",
-    steps: [
-      "Uses Fusion tick momentum analysis to determine market direction",
-      "Places CALL (Rise) contracts when momentum is strongly bullish",
-      "Places PUT (Fall) contracts when momentum is strongly bearish",
-      "Runs up to 4 trades in sequence — max session limit applies",
-    ],
-    risk: "Automated trading amplifies losses as well as profits. Rise/Fall contracts depend on price at expiry vs entry price. Markets can reverse rapidly between trades. Always use session risk limits.",
-  },
-  nexus: {
-    color: "#06b6d4",
-    description: "Nexus trades Touch/No Touch contracts — predicting whether price will (or won't) touch a specific barrier level at any point before expiry.",
-    steps: [
-      "TOUCH: wins if price touches your barrier at any tick before expiry",
-      "NO TOUCH: wins only if price never touches the barrier during the contract",
-      "Barrier offset determines how far the target is from the current spot price",
-      "Larger offset = lower touch probability = higher potential payout",
-    ],
-    risk: "Touch contracts are path-dependent — a single price spike decides the outcome. NO TOUCH is extremely sensitive to market volatility. High-volatility markets make NO TOUCH contracts very high risk.",
   },
   shield: {
     color: "#10b981",
@@ -839,7 +800,7 @@ export default function DerivPage() {
   const [strategyModal,  setStrategyModal]  = useState<string | null>(null);
   const [strategyToggles, setStrategyToggles] = useState<Record<string, boolean>>({
     bouncex: true, shield: true, differs: true,
-    snipex: false, edgex: false, digitx: false, accux: false, risex: false, nexus: false, scalp: false,
+    snipex: false, edgex: false, accux: false, scalp: false,
   });
 
   // ── BounceX
@@ -893,13 +854,6 @@ export default function DerivPage() {
   const [tradesRunning, setTradesRunning] = useState(false);
   const [tradeResults,  setTradeResults]  = useState({ won: 0, lost: 0, pnl: 0 });
   const stopTradesRef = useRef(false);
-
-  // ── NexusBot
-  const [nexusMarket,         setNexusMarket]         = useState("R_100");
-  const [nexusDuration,       setNexusDuration]       = useState(15);
-  const [nexusStake,          setNexusStake]          = useState("1");
-  const [nexusBarrierOffset,  setNexusBarrierOffset]  = useState(0.5);
-  const [nexusBuying,         setNexusBuying]         = useState<"touch" | "notouch" | null>(null);
 
   // ── Shield
   const [shieldMarket,        setShieldMarket]        = useState("R_100");
@@ -1172,17 +1126,6 @@ export default function DerivPage() {
     return Math.max(5, Math.min(95, Math.round(50 + (10 - freq.pct) * 4)));
   }, [tradexSignal, tradexBarrier, tradexType]);
 
-  // Digit confidence — even/odd ratio
-  const digitxConf = useMemo(() => {
-    if (!signal || signal.sampleSize < 50) return 50;
-    if (digitType === "DIGITEVEN") return Math.round(Math.max(5, Math.min(95, signal.evenPct)));
-    if (digitType === "DIGITODD") return Math.round(Math.max(5, Math.min(95, signal.oddPct)));
-    const freq = signal.digitFreq.find((f: DigitFrequency) => f.digit === parseInt(digitBarrier));
-    if (!freq) return 50;
-    if (digitType === "DIGITMATCH") return Math.max(5, Math.min(95, Math.round(freq.pct * 5)));
-    return Math.max(5, Math.min(95, Math.round(50 + (10 - freq.pct) * 4)));
-  }, [signal, digitType, digitBarrier]);
-
   // Vault confidence — measures tick-to-tick movement, NOT price level deviation.
   // Accumulators knock out on large SINGLE-TICK moves, not on trending price direction.
   // High confidence = small, consistent tick moves. Low = recent spikes present.
@@ -1220,20 +1163,6 @@ export default function DerivPage() {
     return Math.max(10, Math.min(90, Math.round(stabilityScore - spikePenalty)));
   }, [deriv.priceHistory, accumSymbol]);
 
-  // Rise confidence — reuse hybridConfidence for HIGHER/LOWER direction
-  const risexConf = hybridConfidence;
-
-  // Nexus confidence — low price volatility = good for NO TOUCH
-  const nexusConf = useMemo(() => {
-    const prices = deriv.priceHistory[nexusMarket] || [];
-    if (prices.length < 50) return 50;
-    const last = prices.slice(-20);
-    const mean = last.reduce((a: number, b: number) => a + b, 0) / last.length;
-    const range = Math.max(...last) - Math.min(...last);
-    const rangeRatio = range / mean * 100;
-    return Math.max(10, Math.min(90, Math.round(85 - rangeRatio * 300)));
-  }, [deriv.priceHistory, nexusMarket]);
-
   const settledPnL   = useMemo(() => deriv.recentTrades.reduce((s, t) => s + (t.profit ?? 0), 0), [deriv.recentTrades]);
   const unrealizedPnL = useMemo(() => deriv.openContracts.reduce((s, c) => s + (c.profit ?? 0), 0), [deriv.openContracts]);
   const netPnL = settledPnL + unrealizedPnL;
@@ -1252,8 +1181,8 @@ export default function DerivPage() {
 
   useEffect(() => {
     if (deriv.status !== "authorized") return;
-    [nexusMarket, shieldMarket, scalpSymbol, differsSymbol].forEach(s => deriv.subscribeTicks(s));
-  }, [deriv.status, nexusMarket, shieldMarket, scalpSymbol, differsSymbol]);
+    [shieldMarket, scalpSymbol, differsSymbol].forEach(s => deriv.subscribeTicks(s));
+  }, [deriv.status, shieldMarket, scalpSymbol, differsSymbol]);
 
   // ── Vault take-profit auto-sell watcher
   useEffect(() => {
@@ -1394,33 +1323,6 @@ export default function DerivPage() {
     }
     setTradesRunning(false);
   }, [deriv, tradesRunning, tradeCount, botStake, hybridPrediction, hybridMarket, hybridDuration, hybridHigherOffset, hybridLowerOffset]);
-
-  // ── NexusBot handler
-  const buyNexus = useCallback(async (type: "ONETOUCH" | "NOTOUCH") => {
-    if (nexusBuying || deriv.status !== "authorized" || riskStopped) {
-      if (riskStopped) showToast("Risk limit reached — resume trading first.", "error");
-      return;
-    }
-    setNexusBuying(type === "ONETOUCH" ? "touch" : "notouch");
-    const s    = parseFloat(nexusStake) || 1;
-    const spot = deriv.ticks[nexusMarket]?.quote ?? 0;
-    if (!spot) { showToast("Waiting for live price…", "error"); setNexusBuying(null); return; }
-    const barrier = (spot + nexusBarrierOffset).toFixed(3);
-    try {
-      const r = await deriv.buyContract({
-        contract_type: type,
-        symbol: nexusMarket,
-        duration: nexusDuration,
-        duration_unit: "s",
-        amount: s,
-        basis: "stake",
-        currency: deriv.balance?.currency || "USD",
-        barrier,
-      }, s);
-      showToast(`${type} #${r.contract_id} · barrier ${barrier}`);
-    } catch (e) { showToast(String(e), "error"); }
-    finally { setNexusBuying(null); }
-  }, [deriv, nexusMarket, nexusDuration, nexusStake, nexusBarrierOffset, nexusBuying, riskStopped]);
 
   // ── Shield handler
   const buyShield = useCallback(async () => {
@@ -2056,48 +1958,22 @@ export default function DerivPage() {
 
           {/* Strategy list */}
           <div className="flex-1 p-2 pb-4">
-            {/* Active strategies (toggled ON) */}
             <div className="flex items-center gap-1.5 px-1 py-2 mb-1">
               <ShieldCheck size={10} className="text-violet-400" />
-              <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Trading Strategies</span>
+              <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Strategies</span>
             </div>
             <div className="space-y-0.5">
-              {STRATEGIES.filter(s => strategyToggles[s.id] ?? false).map((s, idx, arr) => (
-                <React.Fragment key={s.id}>
-                  <StrategyCard strategy={s} isActive={activeStrategy === s.id} toggled={true}
-                    onToggle={() => setStrategyToggles(p => ({ ...p, [s.id]: false }))}
-                    onClick={() => { setActiveStrategy(s.id); setStrategyModal(s.id); }}
-                  />
-                  {idx === 2 && arr.length > 3 && (
-                    <div className="flex items-center gap-2 py-1 px-1">
-                      <div className="flex-1 h-px bg-white/[0.05]" />
-                      <span className="text-[7px] text-gray-700 uppercase tracking-widest font-bold">More</span>
-                      <div className="flex-1 h-px bg-white/[0.05]" />
-                    </div>
-                  )}
-                </React.Fragment>
+              {STRATEGIES.map(s => (
+                <StrategyCard
+                  key={s.id}
+                  strategy={s}
+                  isActive={activeStrategy === s.id}
+                  toggled={strategyToggles[s.id] ?? false}
+                  onToggle={() => setStrategyToggles(p => ({ ...p, [s.id]: !(p[s.id] ?? false) }))}
+                  onClick={() => { setActiveStrategy(s.id); setStrategyModal(s.id); }}
+                />
               ))}
             </div>
-
-            {/* Disabled strategies (toggled OFF) */}
-            {STRATEGIES.some(s => !(strategyToggles[s.id] ?? false)) && (
-              <div className="mt-4">
-                <div className="flex items-center gap-1.5 px-1 py-2 mb-0.5">
-                  <Ban size={9} className="text-gray-700" />
-                  <span className="text-[10px] font-bold text-gray-600 uppercase tracking-widest">Disabled Strategies</span>
-                </div>
-                <div className="space-y-0.5">
-                  {STRATEGIES.filter(s => !(strategyToggles[s.id] ?? false)).map(s => (
-                    <div key={s.id} className="opacity-40 hover:opacity-70 transition-opacity">
-                      <StrategyCard strategy={s} isActive={false} toggled={false}
-                        onToggle={() => { setStrategyToggles(p => ({ ...p, [s.id]: true })); setActiveStrategy(s.id); }}
-                        onClick={() => setStrategyModal(s.id)}
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
           </div>
         </aside>
 
@@ -2801,84 +2677,6 @@ export default function DerivPage() {
             </div>
           )}
 
-          {/* ╔══ DIGITX ════════════════════════════════════════════════════════╗ */}
-          {activeStrategy === "digitx" && (
-            <div className="p-5 space-y-4 max-w-[520px] mx-auto">
-              <div className="flex items-center gap-3 pt-1">
-                <div className="w-10 h-10 rounded-2xl bg-emerald-500/15 flex items-center justify-center"><CircleDot size={18} className="text-emerald-400" /></div>
-                <div><h2 className="text-lg font-bold text-white tracking-tight">Parity</h2><p className="text-[10px] text-gray-500">Even/Odd pattern intelligence engine</p></div>
-              </div>
-              {signal.signal !== "NEUTRAL" && (
-                <div className={`rounded-2xl p-4 border ${signal.signal === "EVEN" ? "border-emerald-500/25 bg-emerald-500/[0.07]" : "border-violet-500/25 bg-violet-500/[0.07]"}`}>
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2.5"><Sparkles size={14} className={signal.signal === "EVEN" ? "text-emerald-400" : "text-violet-400"} /><span className="text-sm font-bold text-white">AI Signal: {signal.signal}</span></div>
-                    <span className={`font-mono font-bold text-lg ${signal.signal === "EVEN" ? "text-emerald-400" : "text-violet-400"}`}>{signal.confidence}%</span>
-                  </div>
-                  <div className="mt-2 h-1 bg-white/[0.06] rounded-full overflow-hidden"><div className={`h-full rounded-full ${signal.signal === "EVEN" ? "bg-emerald-400" : "bg-violet-400"}`} style={{ width: `${signal.confidence}%` }} /></div>
-                </div>
-              )}
-              <div className={`${S.card} space-y-3`}>
-                <div>
-                  <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Market</label>
-                  <select className={S.sel} value={digitSymbol} onChange={e => setDigitSymbol(e.target.value)}>
-                    {DIGIT_SYMBOLS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
-                  </select>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Contract</label>
-                    <select className={S.sel} value={digitType} onChange={e => setDigitType(e.target.value)}>
-                      <option value="DIGITEVEN">Even</option>
-                      <option value="DIGITODD">Odd</option>
-                      <option value="DIGITMATCH">Matches</option>
-                      <option value="DIGITDIFF">Differs</option>
-                      <option value="DIGITOVER">Over</option>
-                      <option value="DIGITUNDER">Under</option>
-                    </select>
-                  </div>
-                  {["DIGITMATCH","DIGITDIFF","DIGITOVER","DIGITUNDER"].includes(digitType) && (
-                    <div>
-                      <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Barrier</label>
-                      <select className={S.sel} value={digitBarrier} onChange={e => setDigitBarrier(e.target.value)}>
-                        {Array.from({ length: 10 }, (_, i) => <option key={i} value={String(i)}>{i}</option>)}
-                      </select>
-                    </div>
-                  )}
-                </div>
-                <div>
-                  <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Stake ($)</label>
-                  <Input className="bg-white/[0.04] border-white/[0.08] text-white h-9 rounded-xl" value={digitStake} onChange={e => setDigitStake(e.target.value)} type="number" min={0.35} step={0.35} />
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button className={`${S.btn} bg-emerald-500 hover:bg-emerald-400 text-white`} onClick={() => buyDigit(digitSymbol, "DIGITEVEN", digitBarrier, digitStake)} disabled={!isAuth || buying}>{buying ? <RefreshCw size={13} className="animate-spin" /> : <Play size={13} />}BUY EVEN</button>
-                  <button className={`${S.btn} bg-violet-500 hover:bg-violet-400 text-white`} onClick={() => buyDigit(digitSymbol, "DIGITODD", digitBarrier, digitStake)} disabled={!isAuth || buying}>{buying ? <RefreshCw size={13} className="animate-spin" /> : <Play size={13} />}BUY ODD</button>
-                </div>
-                <button className={`${S.btn} bg-white/[0.06] hover:bg-white/[0.1] text-white border border-white/[0.08]`} onClick={() => buyDigit(digitSymbol, digitType, digitBarrier, digitStake)} disabled={!isAuth || buying}>
-                  {buying ? <RefreshCw size={13} className="animate-spin" /> : <Play size={13} />}Place {digitType}
-                </button>
-              </div>
-
-              {/* Price Chart */}
-              <div className={S.card}>
-                <MiniPriceChart prices={deriv.priceHistory[digitSymbol] || []} color="#34d399" label="Live Price · Digit" />
-              </div>
-
-              {/* Confidence bar */}
-              <div className={S.card}>
-                <div className="flex items-center justify-between mb-2">
-                  <span className={S.label}><Activity size={9} />Signal Confidence</span>
-                  <span className="font-mono text-sm font-bold" style={{ color: digitxConf >= 65 ? "#34d399" : digitxConf >= 45 ? "#f59e0b" : "#ef4444" }}>{digitxConf}%</span>
-                </div>
-                <div className="h-2.5 bg-white/[0.06] rounded-full overflow-hidden mb-1">
-                  <div className="h-full rounded-full transition-all duration-700" style={{ width: `${digitxConf}%`, background: digitxConf >= 65 ? "linear-gradient(90deg,#10b98160,#34d399)" : digitxConf >= 45 ? "linear-gradient(90deg,#f59e0b60,#f59e0b)" : "linear-gradient(90deg,#ef444460,#ef4444)" }} />
-                </div>
-                <p className="text-[9px] text-gray-600">{digitxConf >= 65 ? "Strong even/odd imbalance detected" : digitxConf >= 45 ? "Moderate pattern — watch recent digits" : "Balanced distribution — signal unclear"}</p>
-              </div>
-              <VolatilityGuide strategyId="digitx" />
-              <TradePanel deriv={deriv} fmtCur={fmtCur} showToast={showToast} />
-            </div>
-          )}
-
           {/* ╔══ ACCUX ═════════════════════════════════════════════════════════╗ */}
           {activeStrategy === "accux" && (
             <div className="p-5 space-y-4 max-w-[520px] mx-auto">
@@ -2968,181 +2766,6 @@ export default function DerivPage() {
                 <p className="text-[9px] text-gray-600">{accuxConf >= 65 ? "Low volatility — safe for accumulator growth" : accuxConf >= 45 ? "Moderate volatility — use lower growth rates" : "High volatility — risk of early knock-out"}</p>
               </div>
               <VolatilityGuide strategyId="accux" />
-              <TradePanel deriv={deriv} fmtCur={fmtCur} showToast={showToast} />
-            </div>
-          )}
-
-          {/* ╔══ RISEX ═════════════════════════════════════════════════════════╗ */}
-          {activeStrategy === "risex" && (
-            <div className="p-5 space-y-4 max-w-[520px] mx-auto">
-              <div className="flex items-center gap-3 pt-1">
-                <div className="w-10 h-10 rounded-2xl bg-pink-500/15 flex items-center justify-center"><Bot size={18} className="text-pink-400" /></div>
-                <div><h2 className="text-lg font-bold text-white tracking-tight">Surge</h2><p className="text-[10px] text-gray-500">Automated Rise/Fall · 1:1 risk management</p></div>
-              </div>
-              {hybridMoves.length >= 5 && (
-                <div className={`rounded-2xl p-3.5 border ${hybridPrediction === "HIGHER" ? "border-emerald-500/20 bg-emerald-500/[0.07]" : "border-red-500/20 bg-red-500/[0.07]"}`}>
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      {hybridPrediction === "HIGHER" ? <ArrowUp size={13} className="text-emerald-400" /> : <ArrowDown size={13} className="text-red-400" />}
-                      <span className="text-sm font-bold text-white">Signal: {hybridPrediction}</span>
-                    </div>
-                    <span className={`font-mono font-bold text-sm ${hybridPrediction === "HIGHER" ? "text-emerald-400" : "text-red-400"}`}>{hybridConfidence.toFixed(0)}% conf</span>
-                  </div>
-                  <p className="text-[9px] text-gray-500 mt-1">Based on {hybridMarket} · {hybridMoves.length} ticks analyzed</p>
-                </div>
-              )}
-              <div className={`${S.card} space-y-3`}>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Market</label>
-                    <select className={S.sel} value={hybridMarket} onChange={e => setHybridMarket(e.target.value)}>
-                      {HYBRID_MARKETS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Duration</label>
-                    <select className={S.sel} value={hybridDuration} onChange={e => setHybridDuration(Number(e.target.value))}>
-                      {DURATIONS.map(d => <option key={d.value} value={d.value}>{d.label}</option>)}
-                    </select>
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Stake ($)</label>
-                    <Input className="bg-white/[0.04] border-white/[0.08] text-white h-9 rounded-xl" value={botStake} onChange={e => setBotStake(e.target.value)} type="number" min={0.35} step={0.35} />
-                  </div>
-                  <div>
-                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Trades (max 4)</label>
-                    <Input className="bg-white/[0.04] border-white/[0.08] text-white h-9 rounded-xl" value={tradeCount} onChange={e => setTradeCount(Math.min(4, Math.max(1, parseInt(e.target.value) || 1)))} type="number" min={1} max={4} />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button className={`${S.btn} bg-pink-500 hover:bg-pink-400 text-white`} onClick={runNTrades} disabled={!isAuth || tradesRunning}>
-                    {tradesRunning ? <><RefreshCw size={13} className="animate-spin" />Running…</> : <><Play size={13} />Run {tradeCount} Trades</>}
-                  </button>
-                  <button className={`${S.btn} bg-white/[0.05] border border-white/[0.08] text-gray-300 hover:bg-white/[0.09]`} onClick={() => { stopTradesRef.current = true; setTradesRunning(false); }} disabled={!tradesRunning}>
-                    <StopCircle size={13} />Stop
-                  </button>
-                </div>
-                {(tradeResults.won + tradeResults.lost) > 0 && (
-                  <div className="grid grid-cols-3 gap-2 text-center">
-                    <div className="bg-emerald-500/8 rounded-xl p-2.5 border border-emerald-500/15"><div className="text-emerald-400 font-bold text-lg">{tradeResults.won}</div><div className="text-[9px] text-gray-500">Won</div></div>
-                    <div className="bg-red-500/8 rounded-xl p-2.5 border border-red-500/15"><div className="text-red-400 font-bold text-lg">{tradeResults.lost}</div><div className="text-[9px] text-gray-500">Lost</div></div>
-                    <div className={`rounded-xl p-2.5 border ${tradeResults.pnl >= 0 ? "bg-emerald-500/8 border-emerald-500/15" : "bg-red-500/8 border-red-500/15"}`}><div className={`font-bold font-mono text-sm ${tradeResults.pnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>{fmtCur(tradeResults.pnl)}</div><div className="text-[9px] text-gray-500">P&L</div></div>
-                  </div>
-                )}
-              </div>
-
-              {/* Price Chart */}
-              <div className={S.card}>
-                <MiniPriceChart prices={deriv.priceHistory[hybridMarket] || []} color="#f472b6" label="Live Price · Rise" />
-              </div>
-
-              {/* Confidence bar */}
-              <div className={S.card}>
-                <div className="flex items-center justify-between mb-2">
-                  <span className={S.label}><Activity size={9} />Signal Confidence</span>
-                  <span className="font-mono text-sm font-bold" style={{ color: risexConf >= 65 ? "#f472b6" : risexConf >= 45 ? "#f59e0b" : "#ef4444" }}>{risexConf.toFixed(0)}%</span>
-                </div>
-                <div className="h-2.5 bg-white/[0.06] rounded-full overflow-hidden mb-1">
-                  <div className="h-full rounded-full transition-all duration-700" style={{ width: `${risexConf}%`, background: risexConf >= 65 ? "linear-gradient(90deg,#ec489960,#f472b6)" : risexConf >= 45 ? "linear-gradient(90deg,#f59e0b60,#f59e0b)" : "linear-gradient(90deg,#ef444460,#ef4444)" }} />
-                </div>
-                <p className="text-[9px] text-gray-600">{risexConf >= 65 ? "Clear directional momentum — good for Rise/Fall" : risexConf >= 45 ? "Mixed signals — trade smaller sizes" : "No clear direction — consider sitting out"}</p>
-              </div>
-              <VolatilityGuide strategyId="risex" />
-              <TradePanel deriv={deriv} fmtCur={fmtCur} showToast={showToast} />
-            </div>
-          )}
-
-          {/* ╔══ NEXUSBOT ══════════════════════════════════════════════════════╗ */}
-          {activeStrategy === "nexus" && (
-            <div className="p-5 space-y-4 max-w-[560px] mx-auto">
-              <div className="flex items-center justify-between pt-1">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-2xl bg-cyan-500/15 flex items-center justify-center"><Crosshair size={18} className="text-cyan-400" /></div>
-                  <div><h2 className="text-lg font-bold text-white tracking-tight">Nexus</h2><p className="text-[10px] text-gray-500">Touch/No Touch automation · Barrier targeting</p></div>
-                </div>
-                {isAuth && <span className="flex items-center gap-1.5 text-[10px] font-bold text-emerald-400 bg-emerald-400/8 border border-emerald-400/20 px-3 py-1 rounded-full"><span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />LIVE</span>}
-              </div>
-
-              {/* Live Price Chart */}
-              <div className={S.card}>
-                <MiniPriceChart prices={deriv.priceHistory[nexusMarket] || []} color="#06b6d4" label="Live Price · Nexus" />
-              </div>
-
-              {/* Config */}
-              <div className={`${S.card} space-y-3`}>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Market</label>
-                    <select className={S.sel} value={nexusMarket} onChange={e => setNexusMarket(e.target.value)}>
-                      {HYBRID_MARKETS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Duration</label>
-                    <select className={S.sel} value={nexusDuration} onChange={e => setNexusDuration(Number(e.target.value))}>
-                      {DURATIONS.map(d => <option key={d.value} value={d.value}>{d.label}</option>)}
-                    </select>
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Stake ($)</label>
-                    <Input className="bg-white/[0.04] border-white/[0.08] text-white h-9 rounded-xl" value={nexusStake} onChange={e => setNexusStake(e.target.value)} type="number" min={0.35} step={0.35} />
-                  </div>
-                  <div>
-                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Barrier Offset</label>
-                    <div className="flex items-center gap-2">
-                      <button onClick={() => setNexusBarrierOffset(v => Math.max(0.1, Math.round((v - 0.1) * 10) / 10))} className="w-7 h-7 rounded-lg bg-white/[0.04] border border-white/[0.07] flex items-center justify-center text-gray-300 hover:bg-white/[0.08]"><ChevronDown size={12} /></button>
-                      <span className="flex-1 text-center font-mono text-sm font-bold text-cyan-400">±{nexusBarrierOffset.toFixed(1)}</span>
-                      <button onClick={() => setNexusBarrierOffset(v => Math.round((v + 0.1) * 10) / 10)} className="w-7 h-7 rounded-lg bg-white/[0.04] border border-white/[0.07] flex items-center justify-center text-gray-300 hover:bg-white/[0.08]"><ChevronUp size={12} /></button>
-                    </div>
-                  </div>
-                </div>
-                {/* Live target display */}
-                {deriv.ticks[nexusMarket] && (
-                  <div className="grid grid-cols-2 gap-2 text-center">
-                    <div className="rounded-xl p-2.5 bg-cyan-500/8 border border-cyan-500/20">
-                      <div className="text-[9px] text-gray-500 mb-1">ONETOUCH target</div>
-                      <div className="font-mono text-sm font-bold text-cyan-300">{(deriv.ticks[nexusMarket].quote + nexusBarrierOffset).toFixed(3)}</div>
-                    </div>
-                    <div className="rounded-xl p-2.5 bg-cyan-500/8 border border-cyan-500/20">
-                      <div className="text-[9px] text-gray-500 mb-1">Current price</div>
-                      <div className="font-mono text-sm font-bold text-white">{deriv.ticks[nexusMarket].quote.toFixed(3)}</div>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Info box */}
-              <div className="rounded-2xl p-4 border border-cyan-500/15 bg-cyan-500/[0.05] text-[10px] text-gray-400 space-y-1">
-                <p className="text-cyan-300 font-semibold">How Nexus works</p>
-                <p><span className="text-cyan-400 font-bold">TOUCH:</span> Wins if price touches the barrier at any point during the contract. Barrier = current price + offset.</p>
-                <p><span className="text-white font-bold">NO TOUCH:</span> Wins if price never reaches the barrier. Good for calm, sideways markets.</p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <button className={`${S.btn} bg-cyan-500 hover:bg-cyan-400 text-white`} onClick={() => buyNexus("ONETOUCH")} disabled={!isAuth || nexusBuying !== null}>
-                  {nexusBuying === "touch" ? <RefreshCw size={14} className="animate-spin" /> : <Crosshair size={14} />}TOUCH
-                </button>
-                <button className={`${S.btn} bg-white/[0.06] border border-cyan-500/30 text-cyan-200 hover:bg-cyan-500/10`} onClick={() => buyNexus("NOTOUCH")} disabled={!isAuth || nexusBuying !== null}>
-                  {nexusBuying === "notouch" ? <RefreshCw size={14} className="animate-spin" /> : <Ban size={14} />}NO TOUCH
-                </button>
-              </div>
-
-              {/* Confidence bar */}
-              <div className={S.card}>
-                <div className="flex items-center justify-between mb-2">
-                  <span className={S.label}><Activity size={9} />Market Stability</span>
-                  <span className="font-mono text-sm font-bold" style={{ color: nexusConf >= 65 ? "#22d3ee" : nexusConf >= 45 ? "#f59e0b" : "#ef4444" }}>{nexusConf}%</span>
-                </div>
-                <div className="h-2.5 bg-white/[0.06] rounded-full overflow-hidden mb-1">
-                  <div className="h-full rounded-full transition-all duration-700" style={{ width: `${nexusConf}%`, background: nexusConf >= 65 ? "linear-gradient(90deg,#06b6d460,#22d3ee)" : nexusConf >= 45 ? "linear-gradient(90deg,#f59e0b60,#f59e0b)" : "linear-gradient(90deg,#ef444460,#ef4444)" }} />
-                </div>
-                <p className="text-[9px] text-gray-600">{nexusConf >= 65 ? "Stable market — favours NO TOUCH strategy" : nexusConf >= 45 ? "Moderate range — use wider barriers" : "High price range — increased TOUCH risk"}</p>
-              </div>
-              <VolatilityGuide strategyId="nexus" />
               <TradePanel deriv={deriv} fmtCur={fmtCur} showToast={showToast} />
             </div>
           )}
