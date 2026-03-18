@@ -3099,9 +3099,15 @@ export default function DerivPage() {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Trades</label>
-                    <select className={S.sel} value={blitzAutoCount} onChange={e => setBlitzAutoCount(Number(e.target.value))} disabled={blitzAutoRunning}>
-                      {[5, 10, 15, 20, 25, 50].map(v => <option key={v} value={v}>{v}</option>)}
-                    </select>
+                    <Input
+                      className="bg-white/[0.04] border-white/[0.08] text-white h-9 rounded-xl"
+                      value={blitzAutoCount}
+                      onChange={e => setBlitzAutoCount(Math.max(1, parseInt(e.target.value) || 1))}
+                      type="number"
+                      min={1}
+                      step={1}
+                      disabled={blitzAutoRunning}
+                    />
                   </div>
                   <div>
                     <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Stake ($)</label>
