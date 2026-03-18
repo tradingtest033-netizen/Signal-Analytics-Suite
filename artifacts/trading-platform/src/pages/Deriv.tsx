@@ -856,10 +856,12 @@ export default function DerivPage() {
   const lastAutoTradeRef   = useRef(0);
 
   // ── Snipe
-  const [tradexSymbol,  setTradexSymbol]  = useState("R_10");
-  const [tradexType,    setTradexType]    = useState("DIGITMATCH");
-  const [tradexBarrier, setTradexBarrier] = useState("1");
-  const [tradexStake,   setTradexStake]   = useState("1");
+  const [tradexSymbol,    setTradexSymbol]    = useState("R_10");
+  const [tradexType,      setTradexType]      = useState("DIGITMATCH");
+  const [tradexBarrier,   setTradexBarrier]   = useState("1");
+  const [tradexStake,     setTradexStake]     = useState("1");
+  const [tradexFireCount, setTradexFireCount] = useState(5);
+  const [tradexFiring,    setTradexFiring]    = useState(false);
 
   // ── Edge
   const [millxSymbol,  setMillxSymbol]  = useState("R_10");
@@ -2206,43 +2208,77 @@ export default function DerivPage() {
                 </div>
               )}
 
-              {/* Action buttons — reference-style bright colors stacked */}
-              <div className="space-y-2">
-                {/* Place trade — primary cyan */}
+              {/* Action buttons */}
+              <div className="space-y-3">
+                {/* Single trade */}
                 <button
                   className="w-full rounded-xl font-bold text-[13px] py-3 flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-40"
                   style={{ background: "linear-gradient(90deg,#0ea5e9,#38bdf8)", color: "#fff" }}
                   onClick={() => buyDigit(tradexSymbol, tradexType, tradexBarrier, tradexStake)}
-                  disabled={!isAuth || buying}
+                  disabled={!isAuth || buying || tradexFiring}
                 >
                   {buying ? <RefreshCw size={14} className="animate-spin" /> : <Play size={14} />}
-                  Place {tradexType === "DIGITMATCH" ? "MATCHES" : "DIFFERS"} · Digit {tradexBarrier}
+                  Place {tradexType === "DIGITMATCH" ? "MATCH" : "DIFFER"} · Digit {tradexBarrier}
                 </button>
 
-                {/* 5× sequential Differs */}
-                <button
-                  className="w-full rounded-xl font-bold text-[12px] py-2.5 flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-40"
-                  style={{ background: "#16a34a", color: "#fff" }}
-                  onClick={async () => {
-                    for (let i = 0; i < 5; i++) {
-                      await buyDigit(tradexSymbol, "DIGITDIFF", tradexBarrier, tradexStake);
-                      await new Promise(r => setTimeout(r, 900));
-                    }
-                  }}
-                  disabled={!isAuth || buying}
-                >
-                  <Repeat2 size={13} />5x Sequential DIFFERS · Digit {tradexBarrier}
-                </button>
+                {/* Batch fire controls */}
+                <div className={`${S.card} space-y-2.5`}>
+                  <p className={S.label}><Zap size={9} />Rapid fire · select count then fire</p>
 
-                {/* Instant Matches on selected digit */}
-                <button
-                  className="w-full rounded-xl font-bold text-[12px] py-2.5 flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-40"
-                  style={{ background: "#dc2626", color: "#fff" }}
-                  onClick={() => buyDigit(tradexSymbol, "DIGITMATCH", tradexBarrier, tradexStake)}
-                  disabled={!isAuth || buying}
-                >
-                  <Zap size={13} />INSTANT MATCHES ON DIGIT {tradexBarrier}
-                </button>
+                  {/* Count selector */}
+                  <div className="flex gap-1.5">
+                    {[1, 2, 3, 5, 7, 10].map(n => (
+                      <button
+                        key={n}
+                        onClick={() => setTradexFireCount(n)}
+                        className={`flex-1 rounded-lg py-1.5 text-[11px] font-bold transition-all border ${tradexFireCount === n ? "bg-sky-500/20 text-sky-300 border-sky-500/40" : "bg-white/[0.04] text-gray-500 border-white/[0.07] hover:border-sky-500/30"}`}
+                      >{n}×</button>
+                    ))}
+                  </div>
+
+                  {/* Fire DIFFERS / Fire MATCHES */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      className="rounded-xl font-black text-[12px] py-2.5 flex items-center justify-center gap-1.5 transition-all active:scale-[0.97] disabled:opacity-40 border border-emerald-500/30"
+                      style={{ background: "linear-gradient(135deg,#064e3b,#16a34a)" }}
+                      onClick={async () => {
+                        if (tradexFiring || !isAuth) return;
+                        setTradexFiring(true);
+                        for (let i = 0; i < tradexFireCount; i++) {
+                          await buyDigit(tradexSymbol, "DIGITDIFF", tradexBarrier, tradexStake);
+                          if (i < tradexFireCount - 1) await new Promise(r => setTimeout(r, 800));
+                        }
+                        setTradexFiring(false);
+                      }}
+                      disabled={!isAuth || tradexFiring || buying}
+                    >
+                      {tradexFiring ? <RefreshCw size={12} className="animate-spin text-emerald-300" /> : <Repeat2 size={12} className="text-emerald-300" />}
+                      <span className="text-white">{tradexFireCount}× DIFFERS</span>
+                    </button>
+
+                    <button
+                      className="rounded-xl font-black text-[12px] py-2.5 flex items-center justify-center gap-1.5 transition-all active:scale-[0.97] disabled:opacity-40 border border-red-500/30"
+                      style={{ background: "linear-gradient(135deg,#7f1d1d,#dc2626)" }}
+                      onClick={async () => {
+                        if (tradexFiring || !isAuth) return;
+                        setTradexFiring(true);
+                        for (let i = 0; i < tradexFireCount; i++) {
+                          await buyDigit(tradexSymbol, "DIGITMATCH", tradexBarrier, tradexStake);
+                          if (i < tradexFireCount - 1) await new Promise(r => setTimeout(r, 800));
+                        }
+                        setTradexFiring(false);
+                      }}
+                      disabled={!isAuth || tradexFiring || buying}
+                    >
+                      {tradexFiring ? <RefreshCw size={12} className="animate-spin text-red-300" /> : <Zap size={12} className="text-red-300" />}
+                      <span className="text-white">{tradexFireCount}× MATCHES</span>
+                    </button>
+                  </div>
+
+                  {tradexFiring && (
+                    <p className="text-[9px] text-amber-400 text-center animate-pulse">Firing batch · do not close this panel…</p>
+                  )}
+                </div>
               </div>
 
               {/* Price Chart */}
