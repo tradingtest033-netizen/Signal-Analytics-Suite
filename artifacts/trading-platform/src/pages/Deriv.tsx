@@ -998,14 +998,31 @@ export default function DerivPage() {
   const shieldPrices = deriv.priceHistory[shieldMarket] || [];
   const shieldConf = useMemo(() => {
     if (shieldPrices.length < 50) return 50;
-    const last = shieldPrices.slice(-20);
-    // Use price range over last 20 ticks — hedge wins if price moves > barrier in either direction
-    const range = Math.max(...last) - Math.min(...last);
-    if (range === 0) return 20;
-    // ratio > 1 means recent range already exceeds barrier → at least one side would have been hit
-    const ratio = range / shieldBarrierOffset;
-    return Math.max(20, Math.min(92, Math.round(50 + (ratio - 1) * 28)));
-  }, [shieldPrices, shieldBarrierOffset]);
+    const last = shieldPrices.slice(-50);
+
+    // Tick-to-tick absolute moves (what actually determines barrier clearance)
+    const moves: number[] = [];
+    for (let i = 1; i < last.length; i++) moves.push(Math.abs(last[i] - last[i - 1]));
+    if (moves.length < 10) return 50;
+
+    // 50-tick baseline avg — the market's own typical activity level
+    const baseAvg   = moves.reduce((a: number, b: number) => a + b, 0) / moves.length;
+    // Recent 10-tick snapshot — what is market doing RIGHT NOW
+    const recent    = moves.slice(-10);
+    const recentAvg = recent.reduce((a: number, b: number) => a + b, 0) / recent.length;
+
+    // Activity ratio: current vs baseline, on logarithmic scale so it can't saturate
+    // 1.0× baseline → 65% | 1.5× → 75% | 2× → 82% | 3×+ → 92% (genuinely exceptional)
+    const activityRatio = recentAvg / (baseAvg || 0.0001);
+    const activityScore = Math.round(65 + Math.log(activityRatio) * 25);
+
+    // Barrier accessibility: penalise only if typical moves can't plausibly reach barrier
+    const expectedDisplacement = baseAvg * Math.sqrt(shieldDuration);
+    const accessibility        = Math.min(1, expectedDisplacement / (shieldBarrierOffset || 0.001));
+    const barrierPenalty       = accessibility < 1 ? Math.round((1 - accessibility) * 20) : 0;
+
+    return Math.max(20, Math.min(92, activityScore - barrierPenalty));
+  }, [shieldPrices, shieldBarrierOffset, shieldDuration]);
 
   // DiffersX confidence — rarity of target digit in recent history
   const differsTicks = deriv.tickHistory[differsSymbol] || [];
@@ -3043,7 +3060,7 @@ export default function DerivPage() {
                 <p className={S.label}><Activity size={9} />Hedge Confidence · Will price move far enough to hit a barrier?</p>
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-[10px] text-gray-400">
-                    {shieldConf >= 65 ? "Market moving well beyond barrier — good conditions" : shieldConf >= 45 ? "Borderline — price range close to barrier offset" : "Market too flat — both sides risk expiring worthless"}
+                    {shieldConf >= 65 ? "Market activity above baseline — good conditions for Armor" : shieldConf >= 45 ? "Market activity near baseline — moderate conditions" : "Market unusually quiet — both sides risk expiring worthless"}
                   </span>
                   <span className="font-mono text-sm font-bold" style={{ color: shieldConf >= 65 ? "#10b981" : shieldConf >= 45 ? "#f59e0b" : "#ef4444" }}>{shieldConf}%</span>
                 </div>
@@ -3053,7 +3070,7 @@ export default function DerivPage() {
                     style={{ width: `${shieldConf}%`, background: shieldConf >= 65 ? "linear-gradient(90deg,#10b98160,#10b981)" : shieldConf >= 45 ? "linear-gradient(90deg,#f59e0b60,#f59e0b)" : "linear-gradient(90deg,#ef444460,#ef4444)" }}
                   />
                 </div>
-                <div className="text-[8px] text-gray-600">Confidence = recent 20-tick price range ÷ barrier offset. High = market is moving more than your barrier → at least one side wins. Low = market too flat → both sides may lose. Threshold marker at {shieldAutoMinConf}%.</div>
+                <div className="text-[8px] text-gray-600">Confidence = current 10-tick activity vs 50-tick baseline. 65% = normal market, 75–82% = more active than usual, 92% = exceptional volatility. Drops toward 20% when market goes unusually flat. Threshold marker at {shieldAutoMinConf}%.</div>
               </div>
 
               {/* How it works */}
