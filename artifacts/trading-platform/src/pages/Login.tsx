@@ -57,6 +57,13 @@ export default function LoginPage() {
     const savedPass  = localStorage.getItem(LS_PASS)  || "";
     const r = localStorage.getItem(LS_REAL) || "";
     const d = localStorage.getItem(LS_DEMO) || "";
+
+    // ── Auto-login: if tokens + account already saved, skip the login page entirely
+    if ((r || d) && savedEmail && savedPass) {
+      navigate("/");
+      return;
+    }
+
     if (savedEmail && savedPass) {
       setHasAccount(true);
       setEmail(savedEmail);

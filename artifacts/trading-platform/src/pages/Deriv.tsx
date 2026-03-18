@@ -1457,7 +1457,7 @@ export default function DerivPage() {
       }, 1000);
     });
 
-    if (blitzStopRef.current) { setBlitzAutoRunning(false); setBlitzScanPhase("idle"); return; }
+    if (blitzStopRef.current) { blitzAutoRunningRef.current = false; setBlitzAutoRunning(false); setBlitzScanPhase("idle"); return; }
 
     // ── Auto-select the highest win-rate option from final scan data
     const finalTicks = scalpTicksRef.current.slice(-50);
@@ -1495,6 +1495,7 @@ export default function DerivPage() {
     // ── Abort if signal isn't strong enough
     if (!bestMode || bestRate < MIN_WIN_RATE) {
       showToast(`No strong signal found (best: ${bestRate.toFixed(0)}%) — not trading. Try again.`, "error");
+      blitzAutoRunningRef.current = false;
       setBlitzAutoRunning(false);
       setBlitzScanPhase("idle");
       return;
@@ -1586,6 +1587,7 @@ export default function DerivPage() {
       if (!blitzStopRef.current) await new Promise(res => setTimeout(res, 400));
     }
 
+    blitzAutoRunningRef.current = false;
     setBlitzAutoRunning(false);
     setBlitzScanPhase("idle");
   }, [blitzAutoRunning, blitzAutoCount, blitzAutoStake, deriv, scalpSymbol, riskStopped, showToast]);
