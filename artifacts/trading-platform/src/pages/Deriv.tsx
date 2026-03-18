@@ -1764,13 +1764,18 @@ export default function DerivPage() {
   // ── Fusion sequential auto-trader (single button)
   const [fusionAutoRunning,   setFusionAutoRunning]   = useState(false);
   const [fusionAutoProgress,  setFusionAutoProgress]  = useState({ done: 0, total: 0 });
-  const fusionAutoStopRef = useRef(false);
-  const runFusionAuto = useCallback(async (total = 5) => {
-    if (fusionAutoRunning || deriv.status !== "authorized" || riskStopped) return;
+  const [fusionAutoRounds,    setFusionAutoRounds]    = useState(5);
+  const fusionAutoStopRef    = useRef(false);
+  const fusionAutoRunningRef = useRef(false); // ref guard — prevents double-trigger from rapid/stale clicks
+  const runFusionAuto = useCallback(async () => {
+    // Use ref for guard — state value can be stale in closures
+    if (fusionAutoRunningRef.current || deriv.status !== "authorized" || riskStopped) return;
+    fusionAutoRunningRef.current = true;
     setFusionAutoRunning(true);
-    setFusionAutoProgress({ done: 0, total });
     fusionAutoStopRef.current = false;
-    const stake = Math.min(parseFloat(hybridHigherStake) || 1, parseFloat(hybridLowerStake) || 1);
+    // Snapshot round count now so mid-run changes to input don't affect the loop
+    const total = fusionAutoRounds;
+    setFusionAutoProgress({ done: 0, total });
     for (let i = 0; i < total; i++) {
       if (fusionAutoStopRef.current || riskStopped) break;
       await buyHybridBoth();
@@ -1778,9 +1783,10 @@ export default function DerivPage() {
       showToast(`Fusion auto ${i + 1}/${total} fired`);
       if (i < total - 1) await new Promise(r => setTimeout(r, 3000));
     }
+    fusionAutoRunningRef.current = false;
     setFusionAutoRunning(false);
     showToast(`✓ Fusion auto complete — ${total} rounds fired`);
-  }, [fusionAutoRunning, riskStopped, hybridHigherStake, hybridLowerStake, buyHybridBoth]);
+  }, [fusionAutoRounds, riskStopped, hybridHigherStake, hybridLowerStake, buyHybridBoth]);
 
   const isAuth     = deriv.status === "authorized";
   const connColor  = { authorized: "text-emerald-400", connecting: "text-amber-400", error: "text-red-400", disconnected: "text-gray-500", connected: "text-amber-400" }[deriv.status] || "text-gray-500";
@@ -2256,17 +2262,28 @@ export default function DerivPage() {
                     </span>
                   )}
                 </div>
-                <div className="grid grid-cols-3 gap-2">
-                  {[3, 5, 10].map(n => (
-                    <button key={n}
-                      className={`${S.btn} text-white`}
+                <div className="flex items-center gap-2">
+                  <div className="flex-1">
+                    <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Rounds</label>
+                    <Input
+                      className="bg-white/[0.04] border-white/[0.08] text-white h-9 rounded-xl"
+                      type="number"
+                      min={1}
+                      step={1}
+                      value={fusionAutoRounds}
+                      onChange={e => setFusionAutoRounds(Math.max(1, parseInt(e.target.value) || 1))}
+                      disabled={fusionAutoRunning}
+                    />
+                  </div>
+                  <div className="flex-1 pt-5">
+                    <button
+                      className={`${S.btn} text-white w-full`}
                       style={{ background: fusionAutoRunning ? "#374151" : `linear-gradient(135deg,#7c3aed,#4f46e5)` }}
-                      onClick={() => fusionAutoRunning ? fusionAutoStopRef.current = true : runFusionAuto(n)}
-                      disabled={!isAuth}>
-                      {fusionAutoRunning && fusionAutoProgress.total === n ? <RefreshCw size={12} className="animate-spin" /> : <Play size={12} />}
-                      {fusionAutoRunning && fusionAutoProgress.total === n ? `${fusionAutoProgress.done}/${n}…` : `${n} Rounds`}
+                      onClick={runFusionAuto}
+                      disabled={!isAuth || fusionAutoRunning}>
+                      <Play size={12} />{`Run ${fusionAutoRounds} Round${fusionAutoRounds !== 1 ? "s" : ""}`}
                     </button>
-                  ))}
+                  </div>
                 </div>
                 {fusionAutoRunning && (
                   <div className="space-y-1.5">
@@ -2275,7 +2292,7 @@ export default function DerivPage() {
                     </div>
                     <div className="flex items-center justify-between">
                       <span className="text-[9px] text-violet-300 animate-pulse">🔴 Auto trading in progress · trades settle to history</span>
-                      <button className="text-[9px] text-red-400 font-bold flex items-center gap-1" onClick={() => { fusionAutoStopRef.current = true; setFusionAutoRunning(false); }}>
+                      <button className="text-[9px] text-red-400 font-bold flex items-center gap-1" onClick={() => { fusionAutoStopRef.current = true; fusionAutoRunningRef.current = false; setFusionAutoRunning(false); }}>
                         <StopCircle size={10} />Stop
                       </button>
                     </div>
