@@ -1430,40 +1430,57 @@ export default function DerivPage() {
     // ── Auto-select the highest win-rate option from final scan data
     const finalTicks = scalpTicksRef.current.slice(-50);
     const ft = finalTicks.length;
-    let bestMode = "OVER0";
-    let bestRate = 0;
-    let bestLabel = "OVER 0";
+    // ── Score all options — DIFFERS on a cold digit (appeared 0–2×) gets priority
+    const MIN_WIN_RATE = 88; // minimum % to allow trading
+    let bestMode  = "";
+    let bestRate  = 0;
+    let bestLabel = "";
+    let bestDig   = -1;
 
     if (ft >= 20) {
       const freqs   = Array.from({ length: 10 }, (_, d) => finalTicks.filter(x => x === d).length);
       const minFreq = Math.min(...freqs);
       const diffDig = freqs.indexOf(minFreq);
+      // Boost DIFFERS score when the cold digit is genuinely rare (0–2 appearances in 50 ticks)
+      const diffBoost = minFreq === 0 ? 8 : minFreq === 1 ? 5 : minFreq === 2 ? 2 : 0;
+      const diffRate  = (1 - minFreq / ft) * 100 + diffBoost;
+
       const opts = [
-        { id: "OVER0",   label: "OVER 0",                    rate: finalTicks.filter(x => x > 0).length / ft * 100, dig: -1 },
-        { id: "OVER1",   label: "OVER 1",                    rate: finalTicks.filter(x => x > 1).length / ft * 100, dig: -1 },
-        { id: "UNDER8",  label: "UNDER 8",                   rate: finalTicks.filter(x => x < 8).length / ft * 100, dig: -1 },
-        { id: "UNDER9",  label: "UNDER 9",                   rate: finalTicks.filter(x => x < 9).length / ft * 100, dig: -1 },
-        { id: "DIFFERS", label: `DIFFERS ${diffDig}`,        rate: (1 - minFreq / ft) * 100,                         dig: diffDig },
+        { id: "OVER0",   label: "OVER 0",             rate: finalTicks.filter(x => x > 0).length / ft * 100, dig: -1 },
+        { id: "OVER1",   label: "OVER 1",             rate: finalTicks.filter(x => x > 1).length / ft * 100, dig: -1 },
+        { id: "UNDER8",  label: "UNDER 8",            rate: finalTicks.filter(x => x < 8).length / ft * 100, dig: -1 },
+        { id: "UNDER9",  label: "UNDER 9",            rate: finalTicks.filter(x => x < 9).length / ft * 100, dig: -1 },
+        { id: "DIFFERS", label: `DIFFERS ${diffDig}`, rate: diffRate,                                         dig: diffDig },
       ].sort((a, b) => b.rate - a.rate);
+
       bestMode  = opts[0].id;
-      bestRate  = opts[0].rate;
+      bestRate  = Math.min(100, opts[0].rate); // cap display at 100%
       bestLabel = opts[0].label;
-      if (opts[0].dig >= 0) setBlitzActiveDig(opts[0].dig);
+      bestDig   = opts[0].dig;
+      if (bestDig >= 0) setBlitzActiveDig(bestDig);
+    }
+
+    // ── Abort if signal isn't strong enough
+    if (!bestMode || bestRate < MIN_WIN_RATE) {
+      showToast(`No strong signal found (best: ${bestRate.toFixed(0)}%) — not trading. Try again.`, "error");
+      setBlitzAutoRunning(false);
+      setBlitzScanPhase("idle");
+      return;
     }
 
     setBlitzAutoMode(bestMode);
-    showToast(`Blitz → ${bestLabel} · ${bestRate.toFixed(0)}% win rate`);
+    showToast(`Blitz → ${bestLabel} · ${bestRate.toFixed(0)}% signal strength`);
 
     // ── Trading phase: fire trades at 0.4s intervals using auto-selected mode
     setBlitzScanPhase("trading");
 
-    // Helper: get contract params for the auto-selected mode
+    // Helper: get contract params for the chosen mode
     const getParams = (): { contract_type: string; barrier?: string } => {
       if (bestMode === "OVER0")   return { contract_type: "DIGITOVER",  barrier: "0" };
       if (bestMode === "OVER1")   return { contract_type: "DIGITOVER",  barrier: "1" };
       if (bestMode === "UNDER8")  return { contract_type: "DIGITUNDER", barrier: "8" };
       if (bestMode === "UNDER9")  return { contract_type: "DIGITUNDER", barrier: "9" };
-      // DIFFERS — re-evaluate best digit from live data on every trade
+      // DIFFERS — re-check coldest digit every trade so it stays current
       const ticks = scalpTicksRef.current.slice(-50);
       const freqs = Array.from({ length: 10 }, (_, d) => ticks.filter(x => x === d).length);
       const dig   = freqs.indexOf(Math.min(...freqs));
@@ -1471,23 +1488,26 @@ export default function DerivPage() {
       return { contract_type: "DIGITDIFF", barrier: String(dig) };
     };
 
-    // Helper: check if the auto-selected option is still strong enough to keep trading
+    // Helper: stop early if the signal has weakened significantly since scan
     const isStillValid = (): boolean => {
       const ticks = scalpTicksRef.current.slice(-50);
       if (ticks.length < 20) return true;
       const n = ticks.length;
-      if (bestMode === "OVER0")   return ticks.filter(x => x > 0).length / n >= 0.82;
-      if (bestMode === "OVER1")   return ticks.filter(x => x > 1).length / n >= 0.72;
-      if (bestMode === "UNDER8")  return ticks.filter(x => x < 8).length / n >= 0.72;
-      if (bestMode === "UNDER9")  return ticks.filter(x => x < 9).length / n >= 0.82;
+      if (bestMode === "OVER0")   return ticks.filter(x => x > 0).length / n >= 0.86;
+      if (bestMode === "OVER1")   return ticks.filter(x => x > 1).length / n >= 0.76;
+      if (bestMode === "UNDER8")  return ticks.filter(x => x < 8).length / n >= 0.76;
+      if (bestMode === "UNDER9")  return ticks.filter(x => x < 9).length / n >= 0.86;
       if (bestMode === "DIFFERS") {
+        // Stop if the cold digit has warmed up past 10% frequency
         const freqs = Array.from({ length: 10 }, (_, d) => ticks.filter(x => x === d).length / n * 100);
-        return Math.min(...freqs) <= 12;
+        return Math.min(...freqs) <= 10;
       }
       return true;
     };
 
     let won = 0; let lost = 0; let pnl = 0;
+    let consecutiveLosses = 0;
+    const MAX_CONSEC_LOSSES = 3;
     const n     = blitzAutoCount;
     const stake = parseFloat(blitzAutoStake) || 0.35;
 
@@ -1495,7 +1515,11 @@ export default function DerivPage() {
       if (blitzStopRef.current || riskStopped) break;
 
       if (!isStillValid()) {
-        showToast("Blitz Auto: option weakened — stopping.", "error");
+        showToast(`Blitz: signal weakened after ${i} trades — stopping early.`, "error");
+        break;
+      }
+      if (consecutiveLosses >= MAX_CONSEC_LOSSES) {
+        showToast(`Blitz: ${MAX_CONSEC_LOSSES} consecutive losses — stopping to protect balance.`, "error");
         break;
       }
 
@@ -1517,9 +1541,11 @@ export default function DerivPage() {
         ]);
         won++;
         pnl += stake * 0.87;
+        consecutiveLosses = 0; // reset on win
         showToast(`⚡ Blitz ${i + 1}/${n} · ${p.contract_type}${p.barrier !== undefined ? ` ${p.barrier}` : ""}`);
       } catch (e) {
         lost++;
+        consecutiveLosses++;
         pnl -= stake;
         showToast(`Blitz Auto ${i + 1} failed: ${String(e)}`, "error");
       }
