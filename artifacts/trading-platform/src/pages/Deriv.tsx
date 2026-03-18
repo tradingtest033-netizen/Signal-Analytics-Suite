@@ -904,7 +904,9 @@ export default function DerivPage() {
   const [shieldAutoMinConf,   setShieldAutoMinConf]   = useState(65);
   const [shieldAutoRunning,   setShieldAutoRunning]   = useState(false);
   const [shieldAutoResults,   setShieldAutoResults]   = useState({ placed: 0, pnl: 0 });
-  const shieldAutoStopRef = useRef(false);
+  const shieldAutoStopRef   = useRef(false);
+  const shieldConfRef       = useRef(50);
+  const shieldMinConfRef    = useRef(65);
 
   // ── DiffersX
   const [differsSymbol,      setDiffersSymbol]      = useState("R_10");
@@ -1145,6 +1147,10 @@ export default function DerivPage() {
     }
   }, [netPnL, riskMaxLoss]);
 
+  // Keep ShieldX refs current so async loops always read live values
+  useEffect(() => { shieldConfRef.current    = shieldConf;        }, [shieldConf]);
+  useEffect(() => { shieldMinConfRef.current = shieldAutoMinConf; }, [shieldAutoMinConf]);
+
   // ── BounceX auto-trade (respects count limit)
   useEffect(() => { hybridAutoRef.current = hybridAutoEnabled; }, [hybridAutoEnabled]);
   useEffect(() => {
@@ -1349,36 +1355,46 @@ export default function DerivPage() {
     shieldAutoStopRef.current = false;
     setShieldAutoResults({ placed: 0, pnl: 0 });
     const currency = deriv.balance?.currency || "USD";
+
     for (let i = 0; i < shieldAutoCount; i++) {
       if (shieldAutoStopRef.current || riskStopped) break;
+
+      // FIX 1: use refs so confidence check always reads live market data, not stale closure
       let waited = 0;
-      while (shieldConf < shieldAutoMinConf && waited < 30) {
+      while (shieldConfRef.current < shieldMinConfRef.current && waited < 60) {
         if (shieldAutoStopRef.current || riskStopped) break;
+        showToast(`Round ${i + 1}: waiting for confidence… (${shieldConfRef.current}% < ${shieldMinConfRef.current}%)`, "error");
         await new Promise(r => setTimeout(r, 1000));
         waited++;
       }
+      if (waited >= 60) { showToast(`Round ${i + 1} skipped — confidence never reached threshold`, "error"); continue; }
       if (shieldAutoStopRef.current || riskStopped) break;
+
       const rawStake = parseFloat(shieldStake) || 1;
-      const stake = shieldRecovery && shieldLastResult === "loss" ? rawStake * 2 : rawStake;
       const base = { symbol: shieldMarket, duration: shieldDuration, duration_unit: "s", basis: "stake", currency };
       try {
         await Promise.all([
-          deriv.buyContract({ ...base, contract_type: "CALL", amount: stake, barrier: `+${shieldBarrierOffset.toFixed(2)}` }, stake),
-          deriv.buyContract({ ...base, contract_type: "PUT",  amount: stake, barrier: `-${shieldBarrierOffset.toFixed(2)}` }, stake),
+          deriv.buyContract({ ...base, contract_type: "CALL", amount: rawStake, barrier: `+${shieldBarrierOffset.toFixed(2)}` }, rawStake),
+          deriv.buyContract({ ...base, contract_type: "PUT",  amount: rawStake, barrier: `-${shieldBarrierOffset.toFixed(2)}` }, rawStake),
         ]);
-        const estPnl = stake * 0.87 - stake;
-        setShieldLastResult("win");
-        setShieldAutoResults(p => ({ placed: p.placed + 1, pnl: p.pnl + estPnl }));
-        showToast(`Shield Auto ${i + 1}/${shieldAutoCount} placed ✓`);
+        setShieldAutoResults(p => ({ placed: p.placed + 1, pnl: p.pnl }));
+        showToast(`Shield Auto ${i + 1}/${shieldAutoCount} placed · conf ${shieldConfRef.current}% ✓`);
       } catch {
-        setShieldLastResult("loss");
-        setShieldAutoResults(p => ({ placed: p.placed + 1, pnl: p.pnl - stake * 2 }));
-        showToast(`Shield Auto ${i + 1} failed`, "error");
+        setShieldAutoResults(p => ({ placed: p.placed + 1, pnl: p.pnl }));
+        showToast(`Shield Auto ${i + 1} failed — API error`, "error");
       }
-      if (i < shieldAutoCount - 1) await new Promise(r => setTimeout(r, 3000));
+
+      // FIX 2: wait for contracts to actually expire before next round
+      // (shieldDuration + 3s buffer) so we're not firing into an already-flat market
+      if (i < shieldAutoCount - 1 && !shieldAutoStopRef.current) {
+        const waitMs = (shieldDuration + 3) * 1000;
+        showToast(`Round ${i + 1} placed · waiting ${shieldDuration + 3}s for expiry…`);
+        await new Promise(r => setTimeout(r, waitMs));
+      }
     }
     setShieldAutoRunning(false);
-  }, [shieldAutoRunning, shieldAutoCount, shieldAutoMinConf, shieldConf, shieldMarket, shieldDuration, shieldStake, shieldBarrierOffset, shieldRecovery, shieldLastResult, deriv, riskStopped]);
+    showToast(`ShieldX auto complete · ${shieldAutoCount} rounds · check open contracts for P&L`);
+  }, [shieldAutoRunning, shieldAutoCount, shieldMarket, shieldDuration, shieldStake, shieldBarrierOffset, deriv, riskStopped]);
 
   // ── DiffersX: get least-frequent digit from last N ticks
   const getLeastFrequentDigit = useCallback((ticks: number[], scanCount = 5): number => {
@@ -2847,17 +2863,12 @@ export default function DerivPage() {
                     </select>
                   </div>
                 </div>
-                <p className="text-[9px] text-gray-500">Places CALL+PUT hedge when confidence ≥ {shieldAutoMinConf}% · waits up to 30s per trade</p>
+                <p className="text-[9px] text-gray-500">Fires CALL+PUT when confidence ≥ {shieldAutoMinConf}% · waits <span className="text-amber-300 font-bold">{shieldDuration + 3}s</span> per round for contracts to expire before next entry</p>
                 {shieldAutoResults.placed > 0 && (
-                  <div className="grid grid-cols-2 gap-2 text-center">
-                    <div className="bg-white/[0.03] rounded-xl p-2 border border-white/[0.05]">
-                      <div className="text-[8px] text-gray-600 mb-0.5">Placed</div>
-                      <div className="font-mono text-sm font-bold text-white">{shieldAutoResults.placed}/{shieldAutoCount}</div>
-                    </div>
-                    <div className="bg-white/[0.03] rounded-xl p-2 border border-white/[0.05]">
-                      <div className="text-[8px] text-gray-600 mb-0.5">Session P&L</div>
-                      <div className={`font-mono text-sm font-bold ${shieldAutoResults.pnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>{fmtCur(shieldAutoResults.pnl)}</div>
-                    </div>
+                  <div className="rounded-xl p-2.5 border border-white/[0.06] bg-white/[0.03] text-center">
+                    <div className="text-[8px] text-gray-600 mb-0.5">Rounds placed this session</div>
+                    <div className="font-mono text-sm font-bold text-white">{shieldAutoResults.placed} / {shieldAutoCount}</div>
+                    <div className="text-[8px] text-gray-500 mt-1">Real P&amp;L in Open Contracts panel below ↓</div>
                   </div>
                 )}
                 <div className="grid grid-cols-2 gap-2">
