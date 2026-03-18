@@ -1302,10 +1302,18 @@ export default function DerivPage() {
     try {
       const isH        = direction === "higher";
       const stake      = parseFloat(isH ? hybridHigherStake : hybridLowerStake) || 1;
-      const offset     = isH ? hybridHigherOffset : hybridLowerOffset;
+      const rawOffset  = isH ? hybridHigherOffset : hybridLowerOffset;
+      const offset     = hybridHalfBarrier ? rawOffset / 2 : rawOffset;
       const barrierStr = isH ? `+${offset.toFixed(2)}` : `-${offset.toFixed(2)}`;
+      // Snapshot current spot so chart barriers can be pinned to this trade
+      const entrySpot  = deriv.ticks[hybridMarket]?.quote ?? 0;
       const r = await deriv.buyContract({ contract_type: isH ? "CALL" : "PUT", symbol: hybridMarket, duration: hybridDuration, duration_unit: "s", amount: stake, basis: "stake", currency: deriv.balance?.currency || "USD", barrier: barrierStr }, stake);
-      showToast(`${direction.toUpperCase()} #${r.contract_id} placed · barrier ${barrierStr}`);
+      // Pin the chart barrier on the traded side so it reflects the actual contract
+      if (entrySpot > 0) {
+        if (isH) setHybridBarrierHigh(entrySpot + offset);
+        else      setHybridBarrierLow(entrySpot - offset);
+      }
+      showToast(`${direction.toUpperCase()} #${r.contract_id} placed · barrier ${barrierStr} · entry ${entrySpot.toFixed(2)}`);
     } catch (e) { showToast(String(e), "error"); }
     finally { hybridFiringRef.current = false; setHybridBuying(null); }
   }
@@ -1316,17 +1324,26 @@ export default function DerivPage() {
     try {
       const hs  = parseFloat(hybridHigherStake) || 1;
       const ls  = parseFloat(hybridLowerStake)  || 1;
-      const hBar = `+${hybridHigherOffset.toFixed(2)}`;
-      const lBar = `-${hybridLowerOffset.toFixed(2)}`;
+      const ho  = hybridHalfBarrier ? hybridHigherOffset / 2 : hybridHigherOffset;
+      const lo  = hybridHalfBarrier ? hybridLowerOffset  / 2 : hybridLowerOffset;
+      const hBar = `+${ho.toFixed(2)}`;
+      const lBar = `-${lo.toFixed(2)}`;
+      // Snapshot the live spot RIGHT NOW so the chart barriers match the actual contract
+      const entrySpot = deriv.ticks[hybridMarket]?.quote ?? 0;
       const base = { symbol: hybridMarket, duration: hybridDuration, duration_unit: "s", basis: "stake", currency: deriv.balance?.currency || "USD" };
       await Promise.all([
         deriv.buyContract({ ...base, contract_type: "CALL", amount: hs, barrier: hBar }, hs),
         deriv.buyContract({ ...base, contract_type: "PUT",  amount: ls, barrier: lBar }, ls),
       ]);
-      showToast(`Higher +${hybridHigherOffset.toFixed(2)} & Lower -${hybridLowerOffset.toFixed(2)} placed`);
+      // Update chart barriers to exactly match what was sent to Deriv
+      if (entrySpot > 0) {
+        setHybridBarrierHigh(entrySpot + ho);
+        setHybridBarrierLow(entrySpot - lo);
+      }
+      showToast(`Higher +${ho.toFixed(2)} & Lower -${lo.toFixed(2)} placed · entry ${entrySpot.toFixed(2)}`);
     } catch (e) { showToast(String(e), "error"); }
     finally { hybridFiringRef.current = false; setHybridBuying(null); }
-  }, [deriv, hybridMarket, hybridDuration, hybridHigherStake, hybridLowerStake, hybridHigherOffset, hybridLowerOffset]);
+  }, [deriv, hybridMarket, hybridDuration, hybridHigherStake, hybridLowerStake, hybridHigherOffset, hybridLowerOffset, hybridHalfBarrier]);
 
   const buyDigit = useCallback(async (symbol: string, type: string, barrier: string, stake: string) => {
     setBuying(true);
@@ -1361,18 +1378,27 @@ export default function DerivPage() {
     let won = 0; let lost = 0; let pnl = 0;
     for (let i = 0; i < n; i++) {
       if (stopTradesRef.current) break;
-      const dir = hybridPrediction === "HIGHER" ? "CALL" : "PUT";
-      const barrierStr = hybridPrediction === "HIGHER" ? `+${hybridHigherOffset.toFixed(2)}` : `-${hybridLowerOffset.toFixed(2)}`;
+      const isHigh     = hybridPrediction === "HIGHER";
+      const dir        = isHigh ? "CALL" : "PUT";
+      const rawOffset  = isHigh ? hybridHigherOffset : hybridLowerOffset;
+      const offset     = hybridHalfBarrier ? rawOffset / 2 : rawOffset;
+      const barrierStr = isHigh ? `+${offset.toFixed(2)}` : `-${offset.toFixed(2)}`;
+      const entrySpot  = deriv.ticks[hybridMarket]?.quote ?? 0;
       try {
         const r = await deriv.buyContract({ contract_type: dir, symbol: hybridMarket, duration: hybridDuration, duration_unit: "s", amount: stake, basis: "stake", currency: deriv.balance?.currency || "USD", barrier: barrierStr }, stake);
-        showToast(`Trade ${i+1}/${n} · #${r.contract_id}`);
+        // Sync chart barrier to actual contract entry
+        if (entrySpot > 0) {
+          if (isHigh) setHybridBarrierHigh(entrySpot + offset);
+          else         setHybridBarrierLow(entrySpot - offset);
+        }
+        showToast(`Trade ${i+1}/${n} · #${r.contract_id} · barrier ${barrierStr}`);
         await new Promise(res => setTimeout(res, (hybridDuration + 3) * 1000));
         won++; pnl += stake * 0.9;
       } catch { lost++; pnl -= stake; showToast(`Trade ${i+1} failed`, "error"); }
       setTradeResults({ won, lost, pnl });
     }
     setTradesRunning(false);
-  }, [deriv, tradesRunning, tradeCount, botStake, hybridPrediction, hybridMarket, hybridDuration, hybridHigherOffset, hybridLowerOffset]);
+  }, [deriv, tradesRunning, tradeCount, botStake, hybridPrediction, hybridMarket, hybridDuration, hybridHigherOffset, hybridLowerOffset, hybridHalfBarrier]);
 
   // ── Shield handler
   const buyShield = useCallback(async () => {
