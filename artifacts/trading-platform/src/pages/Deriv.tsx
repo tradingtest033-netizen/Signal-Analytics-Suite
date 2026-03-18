@@ -909,7 +909,8 @@ export default function DerivPage() {
   const [blitzScanCountdown, setBlitzScanCountdown] = useState(30);
   const [blitzActiveDig,     setBlitzActiveDig]     = useState<number | null>(null);
   const [blitzAutoResults,   setBlitzAutoResults]   = useState({ won: 0, lost: 0, pnl: 0 });
-  const blitzStopRef   = useRef(false);
+  const blitzStopRef        = useRef(false);
+  const blitzAutoRunningRef = useRef(false); // ref guard prevents double-trigger from rapid clicks
   const scalpTicksRef  = useRef<number[]>([]);
 
   // ── Risk Limits
@@ -1397,13 +1398,17 @@ export default function DerivPage() {
 
   // ── Blitz Auto-Bot handler
   const runBlitzAuto = useCallback(async () => {
-    if (blitzAutoRunning || deriv.status !== "authorized" || riskStopped) {
+    // Use ref for guard — state is stale in closures and can allow double-triggers
+    if (blitzAutoRunningRef.current || deriv.status !== "authorized" || riskStopped) {
       if (riskStopped) showToast("Risk limit reached — resume first.", "error");
       return;
     }
+    blitzAutoRunningRef.current = true;
     setBlitzAutoRunning(true);
     setBlitzAutoResults({ won: 0, lost: 0, pnl: 0 });
     blitzStopRef.current = false;
+    // Snapshot trade count NOW so user changing the input mid-run can't affect it
+    const tradeCount = blitzAutoCount;
 
     // ── 30-second scan: watch ALL option win rates live, update best digit continuously
     setBlitzScanPhase("scanning");
@@ -1508,7 +1513,7 @@ export default function DerivPage() {
     let won = 0; let lost = 0; let pnl = 0;
     let consecutiveLosses = 0;
     const MAX_CONSEC_LOSSES = 3;
-    const n     = blitzAutoCount;
+    const n     = tradeCount;  // use snapshot — immune to mid-run input changes
     const stake = parseFloat(blitzAutoStake) || 0.35;
 
     for (let i = 0; i < n; i++) {
