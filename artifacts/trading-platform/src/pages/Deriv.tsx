@@ -974,7 +974,13 @@ export default function DerivPage() {
   const hybridHPct       = hybridMoves.length > 0 ? Math.round((hybridHCount / hybridMoves.length) * 100) : 50;
   const hybridLPct       = 100 - hybridHPct;
   const hybridPrediction: "HIGHER" | "LOWER" = hybridHPct >= hybridLPct ? "HIGHER" : "LOWER";
-  const hybridConfidence = Math.min(95, 50 + Math.abs(hybridHPct - 50) * 2.5);
+  // Confidence = actual directional frequency (honest) averaged with short-window check
+  // e.g. 60% HIGHER over 50 ticks → 60%, not 75%. Avoids inflating weak signals.
+  const hybridMoves20    = hybridMoves.slice(-20);
+  const hybridH20Pct     = hybridMoves20.length > 0 ? Math.round(hybridMoves20.filter(m => m === "H").length / hybridMoves20.length * 100) : 50;
+  const hybridConf50     = hybridPrediction === "HIGHER" ? hybridHPct : hybridLPct;
+  const hybridConf20     = hybridPrediction === "HIGHER" ? hybridH20Pct : (100 - hybridH20Pct);
+  const hybridConfidence = Math.min(92, Math.max(10, Math.round((hybridConf50 + hybridConf20) / 2)));
   const currentSpot      = hybridPrices[hybridPrices.length - 1] ?? 0;
 
   // ShieldX confidence — low avg price-change vs barrier offset = stable = good for hedge
@@ -1950,23 +1956,23 @@ export default function DerivPage() {
                       </div>
                     </div>
                     <div className="text-right">
-                      <div className="text-xl font-bold text-white font-mono" style={{ color: hybridConfidence >= 75 ? "#10b981" : hybridConfidence >= 60 ? "#f59e0b" : "#ef4444" }}>{hybridConfidence.toFixed(0)}<span className="text-sm">%</span></div>
+                      <div className="text-xl font-bold text-white font-mono" style={{ color: hybridConfidence >= 65 ? "#10b981" : hybridConfidence >= 55 ? "#f59e0b" : "#ef4444" }}>{hybridConfidence.toFixed(0)}<span className="text-sm">%</span></div>
                       <div className="text-[9px] text-gray-500">confidence</div>
                     </div>
                   </div>
                   {/* Confidence bar */}
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-[9px] text-gray-500 mb-1">
-                      <span className="uppercase tracking-wider">Signal Strength</span>
-                      <span>{hybridConfidence >= 75 ? "Strong" : hybridConfidence >= 60 ? "Moderate" : "Weak"}</span>
+                      <span className="uppercase tracking-wider">Directional Bias (20 + 50 tick avg)</span>
+                      <span>{hybridConfidence >= 65 ? "Strong bias" : hybridConfidence >= 55 ? "Moderate bias" : "Near random — wait"}</span>
                     </div>
                     <div className="relative h-2.5 bg-white/[0.06] rounded-full overflow-hidden">
                       <div className="absolute inset-y-0 w-px bg-white/25 z-10" style={{ left: `${hybridAutoMinConf}%` }} />
                       <div className="h-full rounded-full transition-all duration-700"
-                        style={{ width: `${hybridConfidence}%`, background: hybridConfidence >= 75 ? "linear-gradient(90deg,#10b98160,#10b981)" : hybridConfidence >= 60 ? "linear-gradient(90deg,#f59e0b60,#f59e0b)" : "linear-gradient(90deg,#ef444460,#ef4444)" }}
+                        style={{ width: `${hybridConfidence}%`, background: hybridConfidence >= 65 ? "linear-gradient(90deg,#10b98160,#10b981)" : hybridConfidence >= 55 ? "linear-gradient(90deg,#f59e0b60,#f59e0b)" : "linear-gradient(90deg,#ef444460,#ef4444)" }}
                       />
                     </div>
-                    <div className="text-[8px] text-gray-600 mt-0.5">Threshold marker at {hybridAutoMinConf}% · {hybridAutoFired}/{hybridAutoCount} auto trades fired</div>
+                    <div className="text-[8px] text-gray-600 mt-0.5">{hybridConfidence}% of recent ticks went {hybridPrediction.toLowerCase()} · auto threshold at {hybridAutoMinConf}% · {hybridAutoFired}/{hybridAutoCount} fired</div>
                   </div>
                 </motion.div>
               )}
@@ -2056,6 +2062,13 @@ export default function DerivPage() {
                 )}
               </div>
 
+              {/* Honest explanation */}
+              <div className="rounded-2xl p-4 border border-violet-500/15 bg-violet-500/[0.05] text-[10px] text-gray-400 space-y-1.5">
+                <p className="text-violet-300 font-semibold">What confidence means in Fusion — and why you still lose</p>
+                <p>Confidence = the % of the last 50 ticks (cross-checked against last 20) that went in the predicted direction. <span className="text-white font-bold">65% means 65 of the last 100 ticks went {hybridPrediction.toLowerCase()}</span> — not that the next trade has a 65% chance of winning.</p>
+                <p><span className="text-white font-bold">You lose</span> when the market reverses after you enter. Each tick is near-random — past direction does not guarantee future direction.</p>
+                <p className="text-amber-300 font-semibold">Rule: only trade when confidence ≥ 65% AND both windows (20-tick and 50-tick) agree. Below 60% is essentially a coin flip — don't trade.</p>
+              </div>
               <VolatilityGuide strategyId="bouncex" />
               <TradePanel deriv={deriv} fmtCur={fmtCur} showToast={showToast} />
             </div>
