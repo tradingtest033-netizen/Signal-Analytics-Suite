@@ -306,7 +306,7 @@ function StrategyCard({ strategy, isActive, toggled, onToggle, onClick }: {
 
 // ─── LivePriceChart ───────────────────────────────────────────────────────────
 
-function LivePriceChart({ prices, higherOffset, lowerOffset }: { prices: number[]; higherOffset: number; lowerOffset: number }) {
+function LivePriceChart({ prices, higherBarrier, lowerBarrier }: { prices: number[]; higherBarrier: number; lowerBarrier: number }) {
   const last50 = prices.slice(-50);
 
   if (last50.length < 2) {
@@ -321,8 +321,8 @@ function LivePriceChart({ prices, higherOffset, lowerOffset }: { prices: number[
   const cur  = last50[last50.length - 1];
   const prev = last50[last50.length - 2];
   const up   = cur >= prev;
-  const hB   = cur + higherOffset;
-  const lB   = cur - lowerOffset;
+  const hB   = higherBarrier;
+  const lB   = lowerBarrier;
 
   const W = 500; const H = 110;
   const mn = Math.min(...last50, lB) - (cur * 0.0001);
@@ -374,8 +374,8 @@ function LivePriceChart({ prices, higherOffset, lowerOffset }: { prices: number[
         <line x1={0} y1={ty(lB)} x2={W} y2={ty(lB)} stroke="#f87171" strokeWidth={1} strokeDasharray="5 4" opacity={0.6} />
 
         {/* Barrier labels */}
-        <text x={4} y={ty(hB) - 4} fill="#34d399" fontSize={7.5} opacity={0.8}>+{higherOffset.toFixed(2)} Higher</text>
-        <text x={4} y={ty(lB) + 10} fill="#f87171" fontSize={7.5} opacity={0.8}>-{lowerOffset.toFixed(2)} Lower</text>
+        <text x={4} y={ty(hB) - 4} fill="#34d399" fontSize={7.5} opacity={0.8}>▲ {hB.toFixed(3)}</text>
+        <text x={4} y={ty(lB) + 10} fill="#f87171" fontSize={7.5} opacity={0.8}>▼ {lB.toFixed(3)}</text>
 
         {/* Fill area */}
         <path d={fillD} fill="url(#chartGrad)" />
@@ -812,6 +812,8 @@ export default function DerivPage() {
   const [hybridHigherOffset, setHybridHigherOffset] = useState(0.12);
   const [hybridLowerOffset,  setHybridLowerOffset]  = useState(0.12);
   const [hybridHalfBarrier,  setHybridHalfBarrier]  = useState(false);
+  const [hybridBarrierHigh,  setHybridBarrierHigh]  = useState<number | null>(null);
+  const [hybridBarrierLow,   setHybridBarrierLow]   = useState<number | null>(null);
   const [hybridAutoEnabled,  setHybridAutoEnabled]  = useState(false);
   const [hybridAutoMinConf,  setHybridAutoMinConf]  = useState(70);
   const [hybridAutoCount,    setHybridAutoCount]    = useState(5);
@@ -950,6 +952,28 @@ export default function DerivPage() {
   const hybridHPct       = hybridMoves.length > 0 ? Math.round((hybridHCount / hybridMoves.length) * 100) : 50;
   const hybridLPct       = 100 - hybridHPct;
   const currentSpot      = hybridPrices[hybridPrices.length - 1] ?? 0;
+
+  // Initialize fixed barriers once a price arrives (only if not yet set)
+  useEffect(() => {
+    if (currentSpot > 0 && hybridBarrierHigh === null) {
+      const ho = hybridHalfBarrier ? hybridHigherOffset / 2 : hybridHigherOffset;
+      const lo = hybridHalfBarrier ? hybridLowerOffset  / 2 : hybridLowerOffset;
+      setHybridBarrierHigh(currentSpot + ho);
+      setHybridBarrierLow(currentSpot - lo);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentSpot]);
+
+  // Reset barriers whenever offsets or half-barrier toggle change
+  useEffect(() => {
+    if (currentSpot > 0) {
+      const ho = hybridHalfBarrier ? hybridHigherOffset / 2 : hybridHigherOffset;
+      const lo = hybridHalfBarrier ? hybridLowerOffset  / 2 : hybridLowerOffset;
+      setHybridBarrierHigh(currentSpot + ho);
+      setHybridBarrierLow(currentSpot - lo);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hybridHigherOffset, hybridLowerOffset, hybridHalfBarrier]);
 
   const hybridPrediction: "HIGHER" | "LOWER" = hybridHPct >= hybridLPct ? "HIGHER" : "LOWER";
 
@@ -2057,8 +2081,8 @@ export default function DerivPage() {
               <div className={S.card}>
                 <LivePriceChart
                   prices={hybridPrices}
-                  higherOffset={hybridHalfBarrier ? hybridHigherOffset / 2 : hybridHigherOffset}
-                  lowerOffset={hybridHalfBarrier ? hybridLowerOffset / 2 : hybridLowerOffset}
+                  higherBarrier={hybridBarrierHigh ?? (currentSpot + (hybridHalfBarrier ? hybridHigherOffset / 2 : hybridHigherOffset))}
+                  lowerBarrier={hybridBarrierLow  ?? (currentSpot - (hybridHalfBarrier ? hybridLowerOffset  / 2 : hybridLowerOffset))}
                 />
               </div>
 
