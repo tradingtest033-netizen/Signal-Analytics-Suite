@@ -975,16 +975,38 @@ export default function DerivPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hybridHigherOffset, hybridLowerOffset, hybridHalfBarrier]);
 
-  const hybridPrediction: "HIGHER" | "LOWER" = hybridHPct >= hybridLPct ? "HIGHER" : "LOWER";
+  // Prediction = which side price is currently on (or tick momentum if inside channel)
+  const hybridPrediction: "HIGHER" | "LOWER" = useMemo(() => {
+    if (hybridBarrierHigh !== null && currentSpot > hybridBarrierHigh) return "HIGHER";
+    if (hybridBarrierLow  !== null && currentSpot < hybridBarrierLow)  return "LOWER";
+    return hybridHPct >= hybridLPct ? "HIGHER" : "LOWER";
+  }, [hybridBarrierHigh, hybridBarrierLow, currentSpot, hybridHPct, hybridLPct]);
 
+  // Confidence = barrier-position based:
+  // Outside the channel = HIGH confidence (good time to fire both)
+  // Inside the channel  = LOW confidence (both contracts at risk)
   const hybridConfidence = useMemo(() => {
-    if (hybridPrices.length < 50) return 50;
-    const moves20   = hybridMoves.slice(-20);
-    const h20Pct    = moves20.length > 0 ? Math.round(moves20.filter(m => m === "H").length / moves20.length * 100) : 50;
-    const conf50    = hybridPrediction === "HIGHER" ? hybridHPct : hybridLPct;
-    const conf20    = hybridPrediction === "HIGHER" ? h20Pct : (100 - h20Pct);
-    return Math.min(92, Math.max(10, Math.round((conf50 + conf20) / 2)));
-  }, [hybridPrices.length, hybridMoves, hybridPrediction, hybridHPct, hybridLPct]);
+    if (!hybridBarrierHigh || !hybridBarrierLow || currentSpot === 0) return 50;
+    const channelWidth = hybridBarrierHigh - hybridBarrierLow;
+    const halfWidth    = channelWidth / 2;
+    if (halfWidth <= 0) return 50;
+
+    if (currentSpot > hybridBarrierHigh) {
+      // Above upper barrier — one contract already winning side
+      const excess = currentSpot - hybridBarrierHigh;
+      return Math.min(92, Math.round(72 + (excess / halfWidth) * 18));
+    } else if (currentSpot < hybridBarrierLow) {
+      // Below lower barrier — same
+      const excess = hybridBarrierLow - currentSpot;
+      return Math.min(92, Math.round(72 + (excess / halfWidth) * 18));
+    } else {
+      // Inside the channel — danger zone, both contracts exposed
+      const center     = (hybridBarrierHigh + hybridBarrierLow) / 2;
+      const distCenter = Math.abs(currentSpot - center);
+      const depth      = 1 - (distCenter / halfWidth); // 0 at barrier edge, 1 at center
+      return Math.round(48 - depth * 28); // 48 at edge → 20 at dead center
+    }
+  }, [hybridBarrierHigh, hybridBarrierLow, currentSpot]);
 
   // Shield confidence — low avg price-change vs barrier offset = stable = good for hedge
   const shieldPrices = deriv.priceHistory[shieldMarket] || [];
@@ -2136,16 +2158,23 @@ export default function DerivPage() {
                   {/* Confidence bar */}
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-[9px] text-gray-500 mb-1">
-                      <span className="uppercase tracking-wider">Directional Bias (20 + 50 tick avg)</span>
-                      <span>{hybridConfidence >= 65 ? "Strong bias" : hybridConfidence >= 55 ? "Moderate bias" : "Near random — wait"}</span>
+                      <span className="uppercase tracking-wider">Channel Position · Trade Signal</span>
+                      <span>{hybridConfidence >= 72 ? "Outside channel — fire now" : hybridConfidence >= 55 ? "Near barrier edge" : "Inside channel — wait"}</span>
                     </div>
                     <div className="relative h-2.5 bg-white/[0.06] rounded-full overflow-hidden">
                       <div className="absolute inset-y-0 w-px bg-white/25 z-10" style={{ left: `${hybridAutoMinConf}%` }} />
                       <div className="h-full rounded-full transition-all duration-700"
-                        style={{ width: `${hybridConfidence}%`, background: hybridConfidence >= 65 ? "linear-gradient(90deg,#10b98160,#10b981)" : hybridConfidence >= 55 ? "linear-gradient(90deg,#f59e0b60,#f59e0b)" : "linear-gradient(90deg,#ef444460,#ef4444)" }}
+                        style={{ width: `${hybridConfidence}%`, background: hybridConfidence >= 72 ? "linear-gradient(90deg,#10b98160,#10b981)" : hybridConfidence >= 55 ? "linear-gradient(90deg,#f59e0b60,#f59e0b)" : "linear-gradient(90deg,#ef444460,#ef4444)" }}
                       />
                     </div>
-                    <div className="text-[8px] text-gray-600 mt-0.5">{hybridConfidence}% of recent ticks went {hybridPrediction.toLowerCase()} · auto threshold at {hybridAutoMinConf}% · {hybridAutoFired}/{hybridAutoCount} fired</div>
+                    <div className="text-[8px] text-gray-600 mt-0.5">
+                      {hybridConfidence >= 72
+                        ? `Price is outside the channel on the ${hybridPrediction} side — ideal entry`
+                        : hybridConfidence >= 55
+                        ? "Price near barrier edge — approaching trade zone"
+                        : "Price inside channel — both contracts at risk, hold off"}
+                      {" · "}{hybridAutoFired}/{hybridAutoCount} auto fired
+                    </div>
                   </div>
                 </motion.div>
               )}
