@@ -58,12 +58,7 @@ export default function LoginPage() {
     const r = localStorage.getItem(LS_REAL) || "";
     const d = localStorage.getItem(LS_DEMO) || "";
 
-    // ── Auto-login: if tokens + account already saved, skip the login page entirely
-    if ((r || d) && savedEmail && savedPass) {
-      navigate("/");
-      return;
-    }
-
+    // Returning user: pre-fill email and switch to login mode so they only need to type their password
     if (savedEmail && savedPass) {
       setHasAccount(true);
       setEmail(savedEmail);
@@ -87,6 +82,12 @@ export default function LoginPage() {
     if (!hasAccount) localStorage.setItem(LS_PASS, password);
     setHasAccount(true);
     setAccountError("");
+
+    // Returning user who already has tokens saved: go straight to the platform after password check
+    const hasTokens = !!(localStorage.getItem(LS_REAL) || localStorage.getItem(LS_DEMO));
+    if (hasAccount && hasTokens) {
+      navigate("/");
+    }
   };
 
   const testField = async (which: "real" | "demo") => {
@@ -167,7 +168,11 @@ export default function LoginPage() {
               <p className="text-[10px] text-gray-500 uppercase tracking-[0.18em] font-mono">Pro Analytics Suite</p>
             </div>
           </div>
-          <p className="text-gray-400 text-sm">Create your platform account and connect your Deriv tokens</p>
+          <p className="text-gray-400 text-sm">
+            {hasAccount
+              ? "Welcome back — enter your password to continue"
+              : "Create your platform account and connect your Deriv tokens"}
+          </p>
         </div>
 
         {/* ── Platform Account Card ── */}
@@ -256,7 +261,7 @@ export default function LoginPage() {
               onClick={handleAccountSave}
               className="w-full flex items-center justify-center gap-2 text-sm font-semibold py-2.5 rounded-xl bg-violet-500/15 border border-violet-500/25 text-violet-300 hover:bg-violet-500/25 transition-colors"
             >
-              <UserCheck size={14} />{hasAccount ? "Verify & Continue" : "Create Account"}
+              <UserCheck size={14} />{hasAccount ? "Log In" : "Create Account"}
             </button>
 
             {hasAccount && (
