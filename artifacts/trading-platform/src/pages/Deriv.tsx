@@ -1113,15 +1113,41 @@ export default function DerivPage() {
     return Math.max(5, Math.min(95, Math.round(50 + (10 - freq.pct) * 4)));
   }, [signal, digitType, digitBarrier]);
 
-  // Accu confidence — price stability (low stdev = good for accumulator)
+  // Vault confidence — measures tick-to-tick movement, NOT price level deviation.
+  // Accumulators knock out on large SINGLE-TICK moves, not on trending price direction.
+  // High confidence = small, consistent tick moves. Low = recent spikes present.
   const accuxConf = useMemo(() => {
     const prices = deriv.priceHistory[accumSymbol] || [];
     if (prices.length < 50) return 50;
-    const last = prices.slice(-30);
-    const mean = last.reduce((a: number, b: number) => a + b, 0) / last.length;
-    const stdev = Math.sqrt(last.reduce((s: number, p: number) => s + (p - mean) ** 2, 0) / last.length);
-    const cv = (stdev / mean) * 100;
-    return Math.max(10, Math.min(90, Math.round(90 - cv * 800)));
+    const last = prices.slice(-50);
+
+    // Tick-to-tick absolute changes — this is what knocks out an accumulator
+    const moves: number[] = [];
+    for (let i = 1; i < last.length; i++) moves.push(Math.abs(last[i] - last[i - 1]));
+    if (moves.length < 10) return 50;
+
+    const priceLevel = Math.max(last[last.length - 1] || 9000, 1);
+
+    // Recent stability: average of last 10 tick moves (reacts fast to current conditions)
+    const recent10  = moves.slice(-10);
+    const recentAvg = recent10.reduce((a: number, b: number) => a + b, 0) / recent10.length;
+
+    // Spike memory: worst single tick in last 30 ticks (lingers so confidence recovers gradually)
+    const last30moves = moves.slice(-30);
+    const maxSpike    = Math.max(...last30moves);
+
+    // Convert to basis points relative to price level (works across all Deriv indices)
+    const recentBp = (recentAvg / priceLevel) * 10000;
+
+    // Base stability score:
+    // ~1bp/tick (quiet market) → ~80%  |  ~3bp/tick → ~60%  |  ~8bp+ → ~10%
+    const stabilityScore = Math.max(0, 90 - recentBp * 10);
+
+    // Spike penalty: only kicks in if the max spike was >2.5× the recent average
+    const spikeRatio   = maxSpike / (recentAvg || 1);
+    const spikePenalty = spikeRatio > 2.5 ? Math.min(30, (spikeRatio - 2.5) * 6) : 0;
+
+    return Math.max(10, Math.min(90, Math.round(stabilityScore - spikePenalty)));
   }, [deriv.priceHistory, accumSymbol]);
 
   // Rise confidence — reuse hybridConfidence for HIGHER/LOWER direction
