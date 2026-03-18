@@ -876,9 +876,11 @@ export default function DerivPage() {
   const [digitStake,   setDigitStake]   = useState("1");
 
   // ── Accu
-  const [accumSymbol, setAccumSymbol] = useState("1HZ10V");
-  const [accumGrowth, setAccumGrowth] = useState(0.03);
-  const [accumStake,  setAccumStake]  = useState("10");
+  const [accumSymbol,      setAccumSymbol]      = useState("1HZ10V");
+  const [accumGrowth,      setAccumGrowth]      = useState(0.03);
+  const [accumStake,       setAccumStake]       = useState("10");
+  const [accumTpEnabled,   setAccumTpEnabled]   = useState(false);
+  const [accumTakeProfit,  setAccumTakeProfit]  = useState("2.00");
 
   // ── Rise
   const [botStake,      setBotStake]      = useState("1");
@@ -1156,6 +1158,21 @@ export default function DerivPage() {
     if (deriv.status !== "authorized") return;
     [nexusMarket, shieldMarket, scalpSymbol, differsSymbol].forEach(s => deriv.subscribeTicks(s));
   }, [deriv.status, nexusMarket, shieldMarket, scalpSymbol, differsSymbol]);
+
+  // ── Vault take-profit auto-sell watcher
+  useEffect(() => {
+    if (!accumTpEnabled) return;
+    const tp = parseFloat(accumTakeProfit);
+    if (isNaN(tp) || tp <= 0) return;
+    const accumContracts = deriv.openContracts.filter(c => c.contract_type === "ACCU");
+    for (const c of accumContracts) {
+      if ((c.profit ?? 0) >= tp) {
+        deriv.sellContract(c.contract_id).then(() => {
+          showToast(`Vault TP hit! Sold at +$${(c.profit ?? 0).toFixed(2)}`);
+        }).catch(e => showToast(`TP sell failed: ${String(e)}`, "error"));
+      }
+    }
+  }, [deriv.openContracts, accumTpEnabled, accumTakeProfit]);
 
   // DiffersX — track last digit for glow animation
   useEffect(() => {
@@ -2677,8 +2694,49 @@ export default function DerivPage() {
                   <label className="text-[9px] text-gray-500 uppercase tracking-wider block mb-1.5">Stake ($)</label>
                   <Input className="bg-white/[0.04] border-white/[0.08] text-white h-9 rounded-xl" value={accumStake} onChange={e => setAccumStake(e.target.value)} type="number" min={1} step={1} />
                 </div>
+                {/* Take profit */}
+                <div className={`rounded-xl border p-3 space-y-2.5 transition-all ${accumTpEnabled ? "border-emerald-500/30 bg-emerald-500/[0.05]" : "border-white/[0.06] bg-white/[0.02]"}`}>
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-[11px] font-bold text-white">Take Profit</p>
+                      <p className="text-[9px] text-gray-500">Auto-sell when profit reaches target</p>
+                    </div>
+                    <button
+                      onClick={() => setAccumTpEnabled(v => !v)}
+                      className="shrink-0"
+                    >
+                      {accumTpEnabled
+                        ? <ToggleRight size={22} className="text-emerald-400" />
+                        : <ToggleLeft size={22} className="text-gray-600" />}
+                    </button>
+                  </div>
+                  {accumTpEnabled && (
+                    <div className="space-y-2">
+                      <label className="text-[9px] text-gray-500 uppercase tracking-wider block">Target profit ($)</label>
+                      <div className="flex gap-1.5 items-center">
+                        <Input
+                          className="bg-white/[0.04] border-white/[0.08] text-white h-9 rounded-xl flex-1"
+                          value={accumTakeProfit}
+                          onChange={e => setAccumTakeProfit(e.target.value)}
+                          type="number"
+                          min={0.10}
+                          step={0.50}
+                        />
+                        {[1, 2, 5, 10].map(v => (
+                          <button
+                            key={v}
+                            onClick={() => setAccumTakeProfit(String(v))}
+                            className={`text-[10px] font-bold px-2.5 h-9 rounded-xl border transition-all ${parseFloat(accumTakeProfit) === v ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40" : "bg-white/[0.04] text-gray-400 border-white/[0.07] hover:border-emerald-500/30"}`}
+                          >${v}</button>
+                        ))}
+                      </div>
+                      <p className="text-[9px] text-emerald-400/80">Contract auto-sells the moment unrealised profit ≥ ${parseFloat(accumTakeProfit) > 0 ? parseFloat(accumTakeProfit).toFixed(2) : "—"}</p>
+                    </div>
+                  )}
+                </div>
+
                 <button className={`${S.btn} bg-purple-500 hover:bg-purple-400 text-white`} onClick={buyAccum} disabled={!isAuth || buying}>
-                  {buying ? <RefreshCw size={14} className="animate-spin" /> : <Play size={14} />}Start Accu · {accumGrowth * 100}% Growth
+                  {buying ? <RefreshCw size={14} className="animate-spin" /> : <Play size={14} />}Start Vault · {accumGrowth * 100}% Growth{accumTpEnabled ? ` · TP $${accumTakeProfit}` : ""}
                 </button>
               </div>
 
