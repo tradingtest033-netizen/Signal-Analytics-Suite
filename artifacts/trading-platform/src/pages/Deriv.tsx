@@ -1129,9 +1129,9 @@ export default function DerivPage() {
   // Keep ref in sync so the async blitz bot can always read live ticks
   useEffect(() => { scalpTicksRef.current = scalpTicks; }, [scalpTicks]);
 
-  // Digit frequency table (last 100 ticks) used by Blitz Auto-Bot recommendations
+  // Digit frequency table — same 50-tick window as the live digit grid so they always agree
   const blitzDigitFreqs = useMemo(() => {
-    const last = scalpTicks.slice(-100);
+    const last = scalpTicks.slice(-50);
     if (last.length === 0) return Array(10).fill(10) as number[];
     return Array.from({ length: 10 }, (_, d) =>
       Math.round(last.filter((x: number) => x === d).length / last.length * 100)
@@ -1143,9 +1143,9 @@ export default function DerivPage() {
     return blitzDigitFreqs.indexOf(min);
   }, [blitzDigitFreqs]);
 
-  // The 5 selectable options, sorted best-first by historical win rate
+  // The 5 selectable options, sorted best-first by historical win rate — same 50-tick window as digit grid
   const blitzOptions = useMemo(() => {
-    const last = scalpTicks.slice(-100);
+    const last = scalpTicks.slice(-50);
     if (last.length < 20) return [] as { id: string; label: string; contract: string; barrier: string; winRate: number; color: string; desc: string }[];
     const n = last.length;
     const over0  = Math.round(last.filter((d: number) => d > 0).length / n * 100);
@@ -1468,7 +1468,7 @@ export default function DerivPage() {
         setBlitzScanCountdown(cd);
         // For DIFFERS: live-update the best digit during the scan
         if (blitzAutoMode === "DIFFERS") {
-          const ticks = scalpTicksRef.current.slice(-100);
+          const ticks = scalpTicksRef.current.slice(-50);
           if (ticks.length >= 20) {
             const freqs = Array.from({ length: 10 }, (_, d) => ticks.filter(x => x === d).length);
             setBlitzActiveDig(freqs.indexOf(Math.min(...freqs)));
@@ -1490,7 +1490,7 @@ export default function DerivPage() {
       if (blitzAutoMode === "UNDER8")  return { contract_type: "DIGITUNDER", barrier: "8" };
       if (blitzAutoMode === "UNDER9")  return { contract_type: "DIGITUNDER", barrier: "9" };
       // DIFFERS — re-evaluate best digit from live data
-      const ticks = scalpTicksRef.current.slice(-100);
+      const ticks = scalpTicksRef.current.slice(-50);
       const freqs = Array.from({ length: 10 }, (_, d) => ticks.filter(x => x === d).length);
       const min   = Math.min(...freqs);
       const dig   = freqs.indexOf(min);
@@ -1500,7 +1500,7 @@ export default function DerivPage() {
 
     // Helper: check if current option is still strong enough to keep trading
     const isStillValid = (): boolean => {
-      const ticks = scalpTicksRef.current.slice(-100);
+      const ticks = scalpTicksRef.current.slice(-50);
       if (ticks.length < 20) return true;
       const n = ticks.length;
       if (blitzAutoMode === "OVER0")   return ticks.filter(x => x > 0).length / n >= 0.82;
