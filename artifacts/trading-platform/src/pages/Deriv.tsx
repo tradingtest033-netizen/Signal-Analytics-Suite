@@ -910,6 +910,7 @@ export default function DerivPage() {
   const hybridAutoRef      = useRef(false);
   const lastAutoTradeRef   = useRef(0);
   const hybridConfidenceRef = useRef(0); // always-current confidence for async loops
+  const hybridDurationRef   = useRef(0); // always-current trade duration (seconds)
 
   // ── Snipe
   const [tradexSymbol,    setTradexSymbol]    = useState("R_10");
@@ -2011,58 +2012,82 @@ export default function DerivPage() {
   const [fusionAutoProgress,  setFusionAutoProgress]  = useState({ done: 0, total: 0 });
   const [fusionAutoRounds,    setFusionAutoRounds]    = useState(5);
   const [fusionAutoWaiting,   setFusionAutoWaiting]   = useState(false); // true while polling for confidence
+  const [fusionAutoSettling,  setFusionAutoSettling]  = useState(false); // true while waiting for trade to expire
+  const [fusionAutoCountdown, setFusionAutoCountdown] = useState(0);     // seconds remaining on settlement wait
   const fusionAutoStopRef    = useRef(false);
   const fusionAutoRunningRef = useRef(false); // ref guard — prevents double-trigger
   // Pin buyHybridBoth in a ref so the loop always calls the latest version
   // without needing it in the useCallback dep array (which rebuilds every tick)
   const buyHybridBothRef = useRef(buyHybridBoth);
   useEffect(() => { buyHybridBothRef.current = buyHybridBoth; }, [buyHybridBoth]);
-  // Keep hybridConfidenceRef always current so async loops can read it
+  // Keep confidence + duration refs always current so async loops can read live values
   useEffect(() => { hybridConfidenceRef.current = hybridConfidence; }, [hybridConfidence]);
+  useEffect(() => { hybridDurationRef.current   = hybridDuration;   }, [hybridDuration]);
 
   const runFusionAuto = useCallback(async () => {
-    // Use ref for guard — state value can be stale in closures
     if (fusionAutoRunningRef.current || deriv.status !== "authorized" || riskStopped) return;
     fusionAutoRunningRef.current = true;
     setFusionAutoRunning(true);
     setFusionAutoWaiting(false);
+    setFusionAutoSettling(false);
+    setFusionAutoCountdown(0);
     fusionAutoStopRef.current = false;
-    // Snapshot trade count + confidence threshold — immune to mid-run input changes
     const total   = fusionAutoRounds;
-    const minConf = hybridAutoMinConf; // snapshot the threshold
+    const minConf = hybridAutoMinConf;
     setFusionAutoProgress({ done: 0, total });
 
-    // Helper: poll hybridConfidenceRef until it reaches minConf or stop is requested.
-    // Times out after 90 s so the loop never hangs forever.
+    // ── Wait until confidence ≥ minConf (max 90 s) ──────────────────────────
     const waitForConf = (): Promise<boolean> =>
       new Promise(resolve => {
         if (hybridConfidenceRef.current >= minConf) { resolve(true); return; }
         setFusionAutoWaiting(true);
         const start = Date.now();
-        const interval = setInterval(() => {
-          if (fusionAutoStopRef.current || riskStopped) { clearInterval(interval); setFusionAutoWaiting(false); resolve(false); return; }
+        const id = setInterval(() => {
+          if (fusionAutoStopRef.current) { clearInterval(id); setFusionAutoWaiting(false); resolve(false); return; }
           if (hybridConfidenceRef.current >= minConf || Date.now() - start > 90_000) {
-            clearInterval(interval);
+            clearInterval(id);
             setFusionAutoWaiting(false);
             resolve(hybridConfidenceRef.current >= minConf);
           }
-        }, 800);
+        }, 500);
       });
 
+    // ── Wait for trade duration + 2 s buffer so it fully settles ────────────
+    const waitForSettlement = (): Promise<void> =>
+      new Promise(resolve => {
+        const secs = hybridDurationRef.current + 2; // duration + small buffer
+        let remaining = secs;
+        setFusionAutoSettling(true);
+        setFusionAutoCountdown(remaining);
+        const id = setInterval(() => {
+          if (fusionAutoStopRef.current) { clearInterval(id); setFusionAutoSettling(false); setFusionAutoCountdown(0); resolve(); return; }
+          remaining -= 1;
+          setFusionAutoCountdown(Math.max(0, remaining));
+          if (remaining <= 0) { clearInterval(id); setFusionAutoSettling(false); setFusionAutoCountdown(0); resolve(); }
+        }, 1000);
+      });
+
+    let fired = 0;
     for (let i = 0; i < total; i++) {
       if (fusionAutoStopRef.current || riskStopped) break;
-      // Wait for favourable confidence before each trade (including the first)
+      // 1. Wait for confidence before firing
       const ready = await waitForConf();
-      if (!ready) break;
-      await buyHybridBothRef.current(); // always calls latest version via ref
-      setFusionAutoProgress({ done: i + 1, total });
-      showToast(`Fusion auto ${i + 1}/${total} fired`);
+      if (!ready || fusionAutoStopRef.current) break;
+      // 2. Place the trade
+      await buyHybridBothRef.current();
+      fired = i + 1;
+      setFusionAutoProgress({ done: fired, total });
+      showToast(`Fusion auto ${fired}/${total} placed — settling…`);
+      // 3. Wait for it to expire before next trade
+      if (i < total - 1) await waitForSettlement();
     }
     fusionAutoRunningRef.current = false;
     setFusionAutoRunning(false);
     setFusionAutoWaiting(false);
-    showToast(`✓ Fusion auto complete — ${fusionAutoProgress.done}/${total} trades fired`);
-  }, [fusionAutoRounds, hybridAutoMinConf, riskStopped, deriv.status]); // stable deps only — no buyHybridBoth
+    setFusionAutoSettling(false);
+    setFusionAutoCountdown(0);
+    showToast(`✓ Fusion auto complete — ${fired}/${total} trades placed`);
+  }, [fusionAutoRounds, hybridAutoMinConf, riskStopped, deriv.status]);
 
   const isAuth     = deriv.status === "authorized";
   const connColor  = { authorized: "text-emerald-400", connecting: "text-amber-400", error: "text-red-400", disconnected: "text-gray-500", connected: "text-amber-400" }[deriv.status] || "text-gray-500";
@@ -2779,25 +2804,34 @@ export default function DerivPage() {
                   <div className="space-y-1.5">
                     <div className="h-1.5 bg-white/[0.06] rounded-full overflow-hidden">
                       <div
-                        className={`h-full rounded-full transition-all duration-500 ${fusionAutoWaiting ? "bg-amber-400 animate-pulse" : "bg-violet-400"}`}
+                        className={`h-full rounded-full transition-all duration-700 ${fusionAutoWaiting ? "bg-amber-400 animate-pulse" : fusionAutoSettling ? "bg-sky-400" : "bg-violet-400"}`}
                         style={{ width: `${fusionAutoProgress.total > 0 ? (fusionAutoProgress.done / fusionAutoProgress.total) * 100 : 0}%` }}
                       />
                     </div>
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       {fusionAutoWaiting ? (
                         <span className="text-[9px] text-amber-300 animate-pulse flex items-center gap-1">
-                          ⏳ Waiting for confidence ≥ {hybridAutoMinConf}% · current {Math.round(hybridConfidence)}%
+                          ⏳ Waiting for confidence ≥ {hybridAutoMinConf}% · now {Math.round(hybridConfidence)}%
+                        </span>
+                      ) : fusionAutoSettling ? (
+                        <span className="text-[9px] text-sky-300 flex items-center gap-1">
+                          ⏱ Trade {fusionAutoProgress.done}/{fusionAutoProgress.total} settling · next in {fusionAutoCountdown}s
                         </span>
                       ) : (
-                        <span className="text-[9px] text-violet-300 animate-pulse">🔴 Firing trade {fusionAutoProgress.done + 1}/{fusionAutoProgress.total} · waiting to settle</span>
+                        <span className="text-[9px] text-violet-300 animate-pulse flex items-center gap-1">
+                          🔴 Placing trade {fusionAutoProgress.done + 1}/{fusionAutoProgress.total}…
+                        </span>
                       )}
-                      <button className="text-[9px] text-red-400 font-bold flex items-center gap-1" onClick={() => { fusionAutoStopRef.current = true; fusionAutoRunningRef.current = false; setFusionAutoRunning(false); setFusionAutoWaiting(false); }}>
+                      <button
+                        className="shrink-0 text-[9px] text-red-400 font-bold flex items-center gap-1 hover:text-red-300"
+                        onClick={() => { fusionAutoStopRef.current = true; fusionAutoRunningRef.current = false; setFusionAutoRunning(false); setFusionAutoWaiting(false); setFusionAutoSettling(false); setFusionAutoCountdown(0); }}
+                      >
                         <StopCircle size={10} />Stop
                       </button>
                     </div>
                   </div>
                 )}
-                <p className="text-[9px] text-gray-500">Waits for confidence ≥ {hybridAutoMinConf}% before each trade · fires HIGHER + LOWER · results appear in Trade History below</p>
+                <p className="text-[9px] text-gray-500">Each trade fires only when confidence ≥ {hybridAutoMinConf}% · waits for full settlement before next · results in Trade History</p>
               </div>
 
               {/* Auto Trading (toggle mode) */}
