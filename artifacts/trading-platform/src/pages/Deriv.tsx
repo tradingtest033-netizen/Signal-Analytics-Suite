@@ -2338,16 +2338,34 @@ export default function DerivPage() {
             })}
           </nav>
         </div>
-        <div className="flex items-center gap-4 text-[11px]">
-          <span className="font-mono text-gray-600">{clockTime}</span>
+        <div className="flex items-center gap-3 text-[11px]">
+          {/* Always-visible page shortcuts */}
+          <div className="flex items-center gap-1 lg:hidden">
+            <Link href="/"
+              title="Dashboard"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-gray-400 hover:text-gray-100 hover:bg-white/[0.06] transition-colors"
+            >
+              <LayoutDashboard size={13} />
+              <span className="hidden sm:inline">Dashboard</span>
+            </Link>
+            <Link href="/settings"
+              title="Settings"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-gray-400 hover:text-gray-100 hover:bg-white/[0.06] transition-colors"
+            >
+              <Settings2 size={13} />
+              <span className="hidden sm:inline">Settings</span>
+            </Link>
+          </div>
+
+          <span className="font-mono text-gray-600 hidden sm:block">{clockTime}</span>
           {deriv.balance && (
-            <span className="font-mono font-bold text-white bg-white/[0.04] border border-white/[0.06] px-3 py-1 rounded-lg">
+            <span className="font-mono font-bold text-white bg-white/[0.04] border border-white/[0.06] px-3 py-1 rounded-lg hidden sm:block">
               {deriv.balance.balance.toFixed(2)} <span className="text-gray-400">{deriv.balance.currency}</span>
             </span>
           )}
           <span className={`flex items-center gap-1.5 font-semibold ${connColor}`}>
             <span className={`w-1.5 h-1.5 rounded-full ${deriv.status === "authorized" ? "bg-emerald-400 shadow-[0_0_6px_#34d399]" : deriv.status === "connecting" ? "bg-amber-400 animate-pulse" : "bg-gray-600"}`} />
-            {deriv.status === "authorized" ? "Connected" : deriv.status === "connecting" ? "Connecting…" : deriv.status === "error" ? "Error" : "Offline"}
+            <span className="hidden sm:inline">{deriv.status === "authorized" ? "Connected" : deriv.status === "connecting" ? "Connecting…" : deriv.status === "error" ? "Error" : "Offline"}</span>
           </span>
         </div>
       </header>
@@ -2478,7 +2496,7 @@ export default function DerivPage() {
           </div>
 
           {/* Strategy list */}
-          <div className="flex-1 p-2 pb-4">
+          <div className="flex-1 p-2 pb-2 overflow-y-auto">
             <div className="flex items-center gap-1.5 px-1 py-2 mb-1">
               <ShieldCheck size={10} className="text-violet-400" />
               <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Strategies</span>
@@ -2495,6 +2513,25 @@ export default function DerivPage() {
                 />
               ))}
             </div>
+          </div>
+
+          {/* ── Sidebar nav shortcuts ── */}
+          <div className="shrink-0 border-t border-white/[0.05] px-3 py-3 space-y-1">
+            <p className="text-[8px] font-bold uppercase tracking-widest text-gray-700 px-1 mb-2">Navigate</p>
+            <Link
+              href="/"
+              className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-semibold text-gray-400 hover:text-white hover:bg-white/[0.06] transition-colors group"
+            >
+              <LayoutDashboard size={13} className="text-violet-400 group-hover:text-violet-300 transition-colors" />
+              Dashboard
+            </Link>
+            <Link
+              href="/settings"
+              className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-semibold text-gray-400 hover:text-white hover:bg-white/[0.06] transition-colors group"
+            >
+              <Settings2 size={13} className="text-gray-500 group-hover:text-gray-300 transition-colors" />
+              Settings
+            </Link>
           </div>
         </aside>
 
