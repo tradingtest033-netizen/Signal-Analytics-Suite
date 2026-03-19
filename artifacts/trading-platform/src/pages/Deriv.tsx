@@ -909,6 +909,7 @@ export default function DerivPage() {
   const hybridFiringRef    = useRef(false);
   const hybridAutoRef      = useRef(false);
   const lastAutoTradeRef   = useRef(0);
+  const hybridConfidenceRef = useRef(0); // always-current confidence for async loops
 
   // ── Snipe
   const [tradexSymbol,    setTradexSymbol]    = useState("R_10");
@@ -2009,33 +2010,59 @@ export default function DerivPage() {
   const [fusionAutoRunning,   setFusionAutoRunning]   = useState(false);
   const [fusionAutoProgress,  setFusionAutoProgress]  = useState({ done: 0, total: 0 });
   const [fusionAutoRounds,    setFusionAutoRounds]    = useState(5);
+  const [fusionAutoWaiting,   setFusionAutoWaiting]   = useState(false); // true while polling for confidence
   const fusionAutoStopRef    = useRef(false);
   const fusionAutoRunningRef = useRef(false); // ref guard — prevents double-trigger
   // Pin buyHybridBoth in a ref so the loop always calls the latest version
   // without needing it in the useCallback dep array (which rebuilds every tick)
   const buyHybridBothRef = useRef(buyHybridBoth);
   useEffect(() => { buyHybridBothRef.current = buyHybridBoth; }, [buyHybridBoth]);
+  // Keep hybridConfidenceRef always current so async loops can read it
+  useEffect(() => { hybridConfidenceRef.current = hybridConfidence; }, [hybridConfidence]);
 
   const runFusionAuto = useCallback(async () => {
     // Use ref for guard — state value can be stale in closures
     if (fusionAutoRunningRef.current || deriv.status !== "authorized" || riskStopped) return;
     fusionAutoRunningRef.current = true;
     setFusionAutoRunning(true);
+    setFusionAutoWaiting(false);
     fusionAutoStopRef.current = false;
-    // Snapshot trade count now — immune to mid-run input changes
-    const total = fusionAutoRounds;
+    // Snapshot trade count + confidence threshold — immune to mid-run input changes
+    const total   = fusionAutoRounds;
+    const minConf = hybridAutoMinConf; // snapshot the threshold
     setFusionAutoProgress({ done: 0, total });
+
+    // Helper: poll hybridConfidenceRef until it reaches minConf or stop is requested.
+    // Times out after 90 s so the loop never hangs forever.
+    const waitForConf = (): Promise<boolean> =>
+      new Promise(resolve => {
+        if (hybridConfidenceRef.current >= minConf) { resolve(true); return; }
+        setFusionAutoWaiting(true);
+        const start = Date.now();
+        const interval = setInterval(() => {
+          if (fusionAutoStopRef.current || riskStopped) { clearInterval(interval); setFusionAutoWaiting(false); resolve(false); return; }
+          if (hybridConfidenceRef.current >= minConf || Date.now() - start > 90_000) {
+            clearInterval(interval);
+            setFusionAutoWaiting(false);
+            resolve(hybridConfidenceRef.current >= minConf);
+          }
+        }, 800);
+      });
+
     for (let i = 0; i < total; i++) {
       if (fusionAutoStopRef.current || riskStopped) break;
+      // Wait for favourable confidence before each trade (including the first)
+      const ready = await waitForConf();
+      if (!ready) break;
       await buyHybridBothRef.current(); // always calls latest version via ref
       setFusionAutoProgress({ done: i + 1, total });
       showToast(`Fusion auto ${i + 1}/${total} fired`);
-      if (i < total - 1) await new Promise(r => setTimeout(r, 400));
     }
     fusionAutoRunningRef.current = false;
     setFusionAutoRunning(false);
-    showToast(`✓ Fusion auto complete — ${total} trades fired`);
-  }, [fusionAutoRounds, riskStopped, deriv.status]); // stable deps only — no buyHybridBoth
+    setFusionAutoWaiting(false);
+    showToast(`✓ Fusion auto complete — ${fusionAutoProgress.done}/${total} trades fired`);
+  }, [fusionAutoRounds, hybridAutoMinConf, riskStopped, deriv.status]); // stable deps only — no buyHybridBoth
 
   const isAuth     = deriv.status === "authorized";
   const connColor  = { authorized: "text-emerald-400", connecting: "text-amber-400", error: "text-red-400", disconnected: "text-gray-500", connected: "text-amber-400" }[deriv.status] || "text-gray-500";
@@ -2339,8 +2366,8 @@ export default function DerivPage() {
           </nav>
         </div>
         <div className="flex items-center gap-3 text-[11px]">
-          {/* Always-visible page shortcuts */}
-          <div className="flex items-center gap-1 lg:hidden">
+          {/* Page shortcuts — always visible beside UTC */}
+          <div className="flex items-center gap-1">
             <Link href="/"
               title="Dashboard"
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-gray-400 hover:text-gray-100 hover:bg-white/[0.06] transition-colors"
@@ -2496,7 +2523,7 @@ export default function DerivPage() {
           </div>
 
           {/* Strategy list */}
-          <div className="flex-1 p-2 pb-2 overflow-y-auto">
+          <div className="flex-1 p-2 pb-4">
             <div className="flex items-center gap-1.5 px-1 py-2 mb-1">
               <ShieldCheck size={10} className="text-violet-400" />
               <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Strategies</span>
@@ -2515,24 +2542,6 @@ export default function DerivPage() {
             </div>
           </div>
 
-          {/* ── Sidebar nav shortcuts ── */}
-          <div className="shrink-0 border-t border-white/[0.05] px-3 py-3 space-y-1">
-            <p className="text-[8px] font-bold uppercase tracking-widest text-gray-700 px-1 mb-2">Navigate</p>
-            <Link
-              href="/"
-              className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-semibold text-gray-400 hover:text-white hover:bg-white/[0.06] transition-colors group"
-            >
-              <LayoutDashboard size={13} className="text-violet-400 group-hover:text-violet-300 transition-colors" />
-              Dashboard
-            </Link>
-            <Link
-              href="/settings"
-              className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-semibold text-gray-400 hover:text-white hover:bg-white/[0.06] transition-colors group"
-            >
-              <Settings2 size={13} className="text-gray-500 group-hover:text-gray-300 transition-colors" />
-              Settings
-            </Link>
-          </div>
         </aside>
 
         {/* ══ RIGHT — Strategy Content ═════════════════════════════════════════ */}
@@ -2769,17 +2778,26 @@ export default function DerivPage() {
                 {fusionAutoRunning && (
                   <div className="space-y-1.5">
                     <div className="h-1.5 bg-white/[0.06] rounded-full overflow-hidden">
-                      <div className="h-full bg-violet-400 rounded-full transition-all duration-500" style={{ width: `${fusionAutoProgress.total > 0 ? (fusionAutoProgress.done / fusionAutoProgress.total) * 100 : 0}%` }} />
+                      <div
+                        className={`h-full rounded-full transition-all duration-500 ${fusionAutoWaiting ? "bg-amber-400 animate-pulse" : "bg-violet-400"}`}
+                        style={{ width: `${fusionAutoProgress.total > 0 ? (fusionAutoProgress.done / fusionAutoProgress.total) * 100 : 0}%` }}
+                      />
                     </div>
                     <div className="flex items-center justify-between">
-                      <span className="text-[9px] text-violet-300 animate-pulse">🔴 Auto trading in progress · trades settle to history</span>
-                      <button className="text-[9px] text-red-400 font-bold flex items-center gap-1" onClick={() => { fusionAutoStopRef.current = true; fusionAutoRunningRef.current = false; setFusionAutoRunning(false); }}>
+                      {fusionAutoWaiting ? (
+                        <span className="text-[9px] text-amber-300 animate-pulse flex items-center gap-1">
+                          ⏳ Waiting for confidence ≥ {hybridAutoMinConf}% · current {Math.round(hybridConfidence)}%
+                        </span>
+                      ) : (
+                        <span className="text-[9px] text-violet-300 animate-pulse">🔴 Firing trade {fusionAutoProgress.done + 1}/{fusionAutoProgress.total} · waiting to settle</span>
+                      )}
+                      <button className="text-[9px] text-red-400 font-bold flex items-center gap-1" onClick={() => { fusionAutoStopRef.current = true; fusionAutoRunningRef.current = false; setFusionAutoRunning(false); setFusionAutoWaiting(false); }}>
                         <StopCircle size={10} />Stop
                       </button>
                     </div>
                   </div>
                 )}
-                <p className="text-[9px] text-gray-500">Fires HIGHER + LOWER simultaneously · trades fire fast · results appear in Trade History below</p>
+                <p className="text-[9px] text-gray-500">Waits for confidence ≥ {hybridAutoMinConf}% before each trade · fires HIGHER + LOWER · results appear in Trade History below</p>
               </div>
 
               {/* Auto Trading (toggle mode) */}
