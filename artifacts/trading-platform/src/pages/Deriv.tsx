@@ -1018,6 +1018,18 @@ export default function DerivPage() {
     }
   }, [hybridBarrierHigh, hybridBarrierLow, currentSpot]);
 
+  // Barrier Fit — typical absolute price displacement over the contract duration (in ticks ≈ seconds)
+  // Used to warn when the barrier is wider than the market typically moves in that window.
+  const hybridTypicalDisplace = useMemo(() => {
+    const prices = deriv.priceHistory[hybridMarket] || [];
+    const step = Math.max(1, hybridDuration);
+    if (prices.length < step + 5) return null;
+    const displacements: number[] = [];
+    for (let i = step; i < prices.length; i++) displacements.push(Math.abs(prices[i] - prices[i - step]));
+    if (displacements.length === 0) return null;
+    return displacements.reduce((a, b) => a + b, 0) / displacements.length;
+  }, [deriv.priceHistory, hybridMarket, hybridDuration]);
+
   // Shield confidence — low avg price-change vs barrier offset = stable = good for hedge
   const shieldPrices = deriv.priceHistory[shieldMarket] || [];
   const shieldConf = useMemo(() => {
@@ -1047,6 +1059,15 @@ export default function DerivPage() {
 
     return Math.max(20, Math.min(92, activityScore - barrierPenalty));
   }, [shieldPrices, shieldBarrierOffset, shieldDuration]);
+
+  const shieldTypicalDisplace = useMemo(() => {
+    const step = Math.max(1, shieldDuration);
+    if (shieldPrices.length < step + 5) return null;
+    const displacements: number[] = [];
+    for (let i = step; i < shieldPrices.length; i++) displacements.push(Math.abs(shieldPrices[i] - shieldPrices[i - step]));
+    if (displacements.length === 0) return null;
+    return displacements.reduce((a, b) => a + b, 0) / displacements.length;
+  }, [shieldPrices, shieldDuration]);
 
   // DiffersX confidence — rarity of target digit in recent history
   const differsTicks = deriv.tickHistory[differsSymbol] || [];
@@ -2359,13 +2380,40 @@ export default function DerivPage() {
                     </div>
                     <div className="text-[8px] text-gray-600 mt-0.5">
                       {hybridConfidence >= 72
-                        ? `Price is outside the channel on the ${hybridPrediction} side — ideal entry`
+                        ? `Price is outside the display channel — momentum signal. New trade barriers reset to current price ±offset.`
                         : hybridConfidence >= 55
-                        ? "Price near barrier edge — approaching trade zone"
+                        ? "Price near channel edge — approaching breakout zone"
                         : "Price inside channel — both contracts at risk, hold off"}
                       {" · "}{hybridAutoFired}/{hybridAutoCount} auto fired
                     </div>
                   </div>
+
+                  {/* Barrier Fit */}
+                  {hybridTypicalDisplace !== null && (() => {
+                    const ho      = hybridHalfBarrier ? hybridHigherOffset / 2 : hybridHigherOffset;
+                    const lo      = hybridHalfBarrier ? hybridLowerOffset  / 2 : hybridLowerOffset;
+                    const barrier = Math.max(ho, lo);
+                    const ratio   = hybridTypicalDisplace / barrier;
+                    const fit     = ratio >= 1.3 ? "good" : ratio >= 0.8 ? "marginal" : "wide";
+                    const suggest = (hybridTypicalDisplace * 0.65).toFixed(2);
+                    return (
+                      <div className={`mt-2 rounded-xl border px-3 py-2 text-[9px] space-y-0.5 ${fit === "good" ? "border-emerald-500/20 bg-emerald-500/[0.04]" : fit === "marginal" ? "border-amber-500/20 bg-amber-500/[0.04]" : "border-red-500/20 bg-red-500/[0.04]"}`}>
+                        <div className="flex items-center justify-between">
+                          <span className="text-gray-400 uppercase tracking-wider font-semibold">Barrier Fit · Typical {hybridDuration}s move</span>
+                          <span className={`font-bold font-mono ${fit === "good" ? "text-emerald-400" : fit === "marginal" ? "text-amber-400" : "text-red-400"}`}>
+                            ±{hybridTypicalDisplace.toFixed(3)} {fit === "good" ? "✓ Good" : fit === "marginal" ? "~ Marginal" : "⚠ Too Wide"}
+                          </span>
+                        </div>
+                        <p className="text-gray-500 leading-relaxed">
+                          {fit === "good"
+                            ? `Market typically moves ±${hybridTypicalDisplace.toFixed(3)} in ${hybridDuration}s — your barrier ±${barrier.toFixed(2)} is comfortably achievable.`
+                            : fit === "marginal"
+                            ? `Market moves ±${hybridTypicalDisplace.toFixed(3)} in ${hybridDuration}s — barrier ±${barrier.toFixed(2)} is borderline. Consider reducing to ±${suggest}.`
+                            : `Market only moves ±${hybridTypicalDisplace.toFixed(3)} in ${hybridDuration}s — barrier ±${barrier.toFixed(2)} is too wide. Both contracts will likely lose. Reduce to ±${suggest} or increase duration.`}
+                        </p>
+                      </div>
+                    );
+                  })()}
                 </motion.div>
               )}
 
@@ -3215,6 +3263,31 @@ export default function DerivPage() {
                   />
                 </div>
                 <div className="text-[8px] text-gray-600">Confidence = current 10-tick activity vs 50-tick baseline. 65% = normal market, 75–82% = more active than usual, 92% = exceptional volatility. Drops toward 20% when market goes unusually flat. Threshold marker at {shieldAutoMinConf}%.</div>
+
+                {/* Barrier Fit */}
+                {shieldTypicalDisplace !== null && (() => {
+                  const barrier = shieldBarrierOffset;
+                  const ratio   = shieldTypicalDisplace / barrier;
+                  const fit     = ratio >= 1.3 ? "good" : ratio >= 0.8 ? "marginal" : "wide";
+                  const suggest = (shieldTypicalDisplace * 0.65).toFixed(2);
+                  return (
+                    <div className={`mt-2 rounded-xl border px-3 py-2 text-[9px] space-y-0.5 ${fit === "good" ? "border-emerald-500/20 bg-emerald-500/[0.04]" : fit === "marginal" ? "border-amber-500/20 bg-amber-500/[0.04]" : "border-red-500/20 bg-red-500/[0.04]"}`}>
+                      <div className="flex items-center justify-between">
+                        <span className="text-gray-400 uppercase tracking-wider font-semibold">Barrier Fit · Typical {shieldDuration}s move</span>
+                        <span className={`font-bold font-mono ${fit === "good" ? "text-emerald-400" : fit === "marginal" ? "text-amber-400" : "text-red-400"}`}>
+                          ±{shieldTypicalDisplace.toFixed(3)} {fit === "good" ? "✓ Good" : fit === "marginal" ? "~ Marginal" : "⚠ Too Wide"}
+                        </span>
+                      </div>
+                      <p className="text-gray-500 leading-relaxed">
+                        {fit === "good"
+                          ? `Market typically moves ±${shieldTypicalDisplace.toFixed(3)} in ${shieldDuration}s — barrier ±${barrier.toFixed(2)} is achievable.`
+                          : fit === "marginal"
+                          ? `Market moves ±${shieldTypicalDisplace.toFixed(3)} in ${shieldDuration}s — barrier ±${barrier.toFixed(2)} is borderline. Consider reducing to ±${suggest}.`
+                          : `Market only moves ±${shieldTypicalDisplace.toFixed(3)} in ${shieldDuration}s — barrier ±${barrier.toFixed(2)} too wide. Both sides will likely lose. Reduce to ±${suggest} or increase duration.`}
+                      </p>
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* How it works */}
