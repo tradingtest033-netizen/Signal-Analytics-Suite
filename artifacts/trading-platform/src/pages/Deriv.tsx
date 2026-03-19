@@ -168,6 +168,93 @@ const STRATEGY_INFO: Record<string, { color: string; description: string; steps:
   },
 };
 
+// ─── Recommended Settings per Strategy ───────────────────────────────────────
+
+type StratRec = {
+  settings: { label: string; value: string; highlight?: boolean }[];
+  applyLabel: string;
+  tip: string;
+};
+const STRATEGY_RECOMMENDED: Record<string, StratRec> = {
+  bouncex: {
+    settings: [
+      { label: "Market",    value: "R_75 or R_100",     highlight: true },
+      { label: "Duration",  value: "15 seconds" },
+      { label: "Stake",     value: "$1.00 per side" },
+      { label: "Offset",    value: "0.06 – 0.08",        highlight: true },
+      { label: "Half Barrier", value: "Off to start" },
+      { label: "Auto Count", value: "5 rounds" },
+    ],
+    applyLabel: "R_75 · 15s · $1 · Offset 0.07",
+    tip: "Start on R_75. Use the Barrier Fit indicator — if it shows ⚠ Too Wide, lower the offset or switch to a faster market before firing.",
+  },
+  shield: {
+    settings: [
+      { label: "Market",    value: "R_25 or R_10",     highlight: true },
+      { label: "Duration",  value: "15 seconds" },
+      { label: "Stake",     value: "$1.00 per side" },
+      { label: "Offset",    value: "0.04 – 0.06",      highlight: true },
+      { label: "Recovery",  value: "Off until profitable" },
+      { label: "Auto Count", value: "3 rounds" },
+    ],
+    applyLabel: "R_25 · 15s · $1 · Offset 0.05",
+    tip: "Lower volatility markets give calmer price action — easier for both barriers to survive to expiry. Avoid Recovery Mode until you understand the hedge cycle.",
+  },
+  differs: {
+    settings: [
+      { label: "Market",    value: "R_25 or R_10",    highlight: true },
+      { label: "Stake",     value: "$0.35 per trade",  highlight: true },
+      { label: "Confidence Threshold", value: "≥ 65%" },
+      { label: "Auto Count", value: "10 – 20 trades" },
+      { label: "Mode",      value: "Intelligent Auto" },
+    ],
+    applyLabel: "R_25 · $0.35 · Confidence 65%",
+    tip: "Tiny stakes matter here — at 90% theoretical win rate the payouts are proportionally small, so volume is the edge. Set a session risk limit before running auto mode.",
+  },
+  snipex: {
+    settings: [
+      { label: "Market",    value: "R_25 or R_50",    highlight: true },
+      { label: "Type",      value: "DIFFER (overrepresented digits)" },
+      { label: "Stake",     value: "$0.50 per trade",  highlight: true },
+      { label: "Observation", value: "Watch digit table 2–3 min first" },
+    ],
+    applyLabel: "R_25 · DIFFER · $0.50",
+    tip: "Do not trade blind — let the digit frequency table stabilise over 2–3 minutes before targeting any digit. Look for clear outliers below 7% or above 13%.",
+  },
+  edgex: {
+    settings: [
+      { label: "Market",    value: "R_50 or R_75",    highlight: true },
+      { label: "Best plays", value: "OVER 0 · UNDER 9", highlight: true },
+      { label: "Win rate",  value: "~90% on OVER 0 / UNDER 9" },
+      { label: "Stake",     value: "$0.50 per trade" },
+    ],
+    applyLabel: "R_50 · OVER 0 / UNDER 9 · $0.50",
+    tip: "OVER 0 and UNDER 9 give the highest win rates (~90%) but proportionally smaller payouts. Use the Apex Smart Analysis panel — only trade when confidence hits 88%+.",
+  },
+  accux: {
+    settings: [
+      { label: "Market",      value: "R_10 or 1HZ10V", highlight: true },
+      { label: "Growth Rate", value: "1% – 2% per tick", highlight: true },
+      { label: "Stake",       value: "$1.00" },
+      { label: "Take Profit", value: "20 – 30% of stake", highlight: true },
+      { label: "Auto Count",  value: "3 contracts" },
+    ],
+    applyLabel: "1HZ10V · 1% growth · $1 · TP on",
+    tip: "Always enable Take Profit — accumulators can be knocked out instantly on any tick. 1% growth gives the lowest per-tick knock-out risk. Never chase losses by raising growth rate.",
+  },
+  scalp: {
+    settings: [
+      { label: "Market",    value: "R_10 or R_25",    highlight: true },
+      { label: "Stake",     value: "$0.35 per trade",  highlight: true },
+      { label: "Count",     value: "10 – 20 per batch" },
+      { label: "Interval",  value: "2 seconds between trades" },
+      { label: "Type",      value: "DIGITMATCH · digit 7" },
+    ],
+    applyLabel: "R_10 · $0.35 · 10 trades · 2s",
+    tip: "Keep per-trade stakes tiny — 20 trades at $0.35 = $7 at risk per batch. Set a risk limit before starting any batch. Stop and review after each batch before continuing.",
+  },
+};
+
 const NAV_LINKS = [
   { href: "/",            label: "Dashboard",  icon: LayoutDashboard },
   { href: "/markets",     label: "Markets",    icon: LineChart },
@@ -926,6 +1013,8 @@ export default function DerivPage() {
   const [riskMaxLoss,  setRiskMaxLoss]  = useState(10);
   const [riskStopped,  setRiskStopped]  = useState(false);
   const [riskEditOpen, setRiskEditOpen] = useState(false);
+  const [showRiskOnboard,   setShowRiskOnboard]   = useState(false);
+  const [riskOnboardInput,  setRiskOnboardInput]  = useState("10");
 
   // ── Common
   const [buying,    setBuying]    = useState(false);
@@ -1300,6 +1389,14 @@ export default function DerivPage() {
       setTimeout(() => setToast(null), 6000);
     }
   }, [netPnL, riskMaxLoss]);
+
+  // Risk onboarding — show once after first auth (localStorage gate)
+  useEffect(() => {
+    if (deriv.status === "authorized" && !localStorage.getItem("mmx_risk_onboarded")) {
+      const t = setTimeout(() => setShowRiskOnboard(true), 900);
+      return () => clearTimeout(t);
+    }
+  }, [deriv.status]);
 
   // Keep Shield refs current so async loops always read live values
   useEffect(() => { shieldConfRef.current    = shieldConf;        }, [shieldConf]);
@@ -1962,6 +2059,114 @@ export default function DerivPage() {
         )}
       </AnimatePresence>
 
+      {/* ── Risk Onboarding Modal ────────────────────────────────────────────── */}
+      <AnimatePresence>
+        {showRiskOnboard && (
+          <motion.div
+            key="risk-onboard-backdrop"
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="fixed inset-0 z-70 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm px-4 pb-4 sm:pb-0"
+          >
+            <motion.div
+              key="risk-onboard-box"
+              initial={{ opacity: 0, y: 40, scale: 0.95 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 40, scale: 0.95 }}
+              transition={{ type: "spring", stiffness: 340, damping: 30 }}
+              className="w-full max-w-sm bg-[#080b1a] border border-white/[0.1] rounded-3xl shadow-2xl shadow-black/70 overflow-hidden"
+            >
+              {/* Header stripe */}
+              <div className="px-6 pt-6 pb-4 border-b border-white/[0.06] bg-violet-500/[0.06]">
+                <div className="flex items-center gap-3 mb-3">
+                  <div className="w-11 h-11 rounded-2xl bg-violet-500/20 flex items-center justify-center">
+                    <Shield size={20} className="text-violet-400" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-white">Set a Session Risk Limit</h3>
+                    <p className="text-[10px] text-gray-500">Optional — takes 10 seconds</p>
+                  </div>
+                </div>
+                <p className="text-[12px] text-gray-300 leading-relaxed">
+                  A risk limit automatically <span className="text-white font-semibold">pauses all trading</span> the moment your session losses reach a threshold you choose. It's the single most important safety net when using Auto Trade modes.
+                </p>
+              </div>
+
+              {/* Why it matters */}
+              <div className="px-6 py-4 space-y-2.5">
+                <p className="text-[9px] font-bold uppercase tracking-widest text-violet-400">Why this matters</p>
+                <div className="space-y-2">
+                  {[
+                    { icon: "⚡", title: "Auto traders fire fast", body: "Fusion, Armor, Diverge, and Blitz can place dozens of contracts in minutes. Without a limit, a bad streak can drain your balance before you notice." },
+                    { icon: "🎯", title: "Locks in your worst-case", body: "Set it to the most you're comfortable losing in one session — the platform stops every strategy the moment you hit it." },
+                    { icon: "🔓", title: "Always resumable", body: "You can resume trading at any time from the sidebar. The limit resets with each new session." },
+                  ].map(item => (
+                    <div key={item.title} className="flex items-start gap-2.5 rounded-xl bg-white/[0.03] border border-white/[0.06] px-3 py-2.5">
+                      <span className="text-base leading-none mt-0.5">{item.icon}</span>
+                      <div>
+                        <p className="text-[11px] font-semibold text-white">{item.title}</p>
+                        <p className="text-[10px] text-gray-500 leading-relaxed">{item.body}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Input */}
+              <div className="px-6 pb-2">
+                <label className="text-[10px] font-bold uppercase tracking-widest text-gray-400 mb-2 block">Max Loss Per Session ($)</label>
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 text-sm font-bold">$</span>
+                    <input
+                      type="number"
+                      value={riskOnboardInput}
+                      onChange={e => setRiskOnboardInput(e.target.value)}
+                      min={1} step={1}
+                      className="w-full bg-white/[0.05] border border-violet-500/40 rounded-xl pl-7 pr-3 py-2.5 text-sm font-mono font-bold text-white focus:outline-none focus:border-violet-500/80 transition-colors"
+                      autoFocus
+                    />
+                  </div>
+                  <div className="flex gap-1">
+                    {[5, 10, 25, 50].map(v => (
+                      <button key={v} onClick={() => setRiskOnboardInput(String(v))}
+                        className={`px-2 py-2.5 rounded-lg text-[10px] font-bold border transition-colors ${riskOnboardInput === String(v) ? "bg-violet-500/20 border-violet-500/50 text-violet-300" : "border-white/[0.08] text-gray-500 hover:text-gray-300"}`}>
+                        ${v}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <p className="text-[9px] text-gray-600 mt-1.5">You can change this at any time in the sidebar under Risk Limits.</p>
+              </div>
+
+              {/* Actions */}
+              <div className="px-6 pb-6 pt-4 flex flex-col gap-2">
+                <button
+                  onClick={() => {
+                    const v = parseFloat(riskOnboardInput);
+                    if (v > 0) { setRiskMaxLoss(v); setRiskStopped(false); }
+                    localStorage.setItem("mmx_risk_onboarded", "1");
+                    setShowRiskOnboard(false);
+                    showToast(`Risk limit set to $${v || riskMaxLoss} — trading safely enabled.`, "success");
+                  }}
+                  className="w-full py-3 rounded-xl text-sm font-bold text-white bg-gradient-to-r from-violet-600 to-violet-500 hover:opacity-90 transition-opacity active:scale-[0.98]"
+                >
+                  Set Limit &amp; Start Trading
+                </button>
+                <button
+                  onClick={() => {
+                    localStorage.setItem("mmx_risk_onboarded", "1");
+                    setShowRiskOnboard(false);
+                  }}
+                  className="w-full py-2.5 rounded-xl text-[11px] font-medium text-gray-500 hover:text-gray-300 transition-colors"
+                >
+                  Skip for now — I'll set it manually in the sidebar
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* ── Strategy Info Modal ──────────────────────────────────────────────── */}
       <AnimatePresence>
         {strategyModal && (() => {
@@ -1983,7 +2188,7 @@ export default function DerivPage() {
                 exit={{ opacity: 0, scale: 0.93, y: 16 }}
                 transition={{ type: "spring", stiffness: 320, damping: 28 }}
                 onClick={e => e.stopPropagation()}
-                className="w-full max-w-md bg-[#080b1a] border border-white/[0.1] rounded-3xl shadow-2xl shadow-black/60 overflow-hidden"
+                className="w-full max-w-md bg-[#080b1a] border border-white/[0.1] rounded-3xl shadow-2xl shadow-black/60 overflow-hidden max-h-[90dvh] flex flex-col"
               >
                 {/* Modal header */}
                 <div className="px-6 pt-6 pb-4 border-b border-white/[0.06]" style={{ background: info.color + "10" }}>
@@ -2002,6 +2207,9 @@ export default function DerivPage() {
                   <p className="text-[12px] text-gray-300 leading-relaxed">{info.description}</p>
                 </div>
 
+                {/* Scrollable body */}
+                <div className="overflow-y-auto flex-1">
+
                 {/* How it works */}
                 <div className="px-6 py-4 space-y-2">
                   <p className="text-[10px] font-bold uppercase tracking-widest" style={{ color: info.color }}>How It Works</p>
@@ -2017,6 +2225,33 @@ export default function DerivPage() {
                   </ol>
                 </div>
 
+                {/* Recommended Settings */}
+                {(() => {
+                  const rec = STRATEGY_RECOMMENDED[strategyModal];
+                  if (!rec) return null;
+                  return (
+                    <div className="mx-6 mb-4 rounded-2xl border border-white/[0.07] bg-white/[0.02] overflow-hidden">
+                      <div className="flex items-center gap-2 px-4 py-2.5 border-b border-white/[0.05]" style={{ background: info.color + "12" }}>
+                        <Zap size={10} style={{ color: info.color }} />
+                        <span className="text-[9px] font-bold uppercase tracking-widest" style={{ color: info.color }}>Recommended Settings</span>
+                      </div>
+                      <div className="p-3 grid grid-cols-2 gap-x-4 gap-y-1.5">
+                        {rec.settings.map(s => (
+                          <div key={s.label} className="flex flex-col">
+                            <span className="text-[8px] uppercase tracking-wider text-gray-600">{s.label}</span>
+                            <span className={`text-[11px] font-semibold ${s.highlight ? "text-white" : "text-gray-300"}`}>{s.value}</span>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="px-3 pb-3">
+                        <div className="rounded-xl bg-white/[0.03] border border-white/[0.05] px-3 py-2 text-[10px] text-gray-400 leading-relaxed">
+                          <span className="font-semibold" style={{ color: info.color }}>Pro tip: </span>{rec.tip}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 {/* Risk disclaimer */}
                 <div className="mx-6 mb-4 rounded-2xl bg-amber-500/[0.07] border border-amber-500/20 p-3.5 flex items-start gap-2.5">
                   <AlertCircle size={13} className="text-amber-400 shrink-0 mt-0.5" />
@@ -2026,8 +2261,10 @@ export default function DerivPage() {
                   </div>
                 </div>
 
+                </div>{/* end scrollable body */}
+
                 {/* Actions */}
-                <div className="px-6 pb-6 flex gap-2.5">
+                <div className="px-6 pb-6 pt-4 border-t border-white/[0.05] flex gap-2.5 shrink-0">
                   <button
                     onClick={() => setStrategyModal(null)}
                     className="flex-1 py-2.5 rounded-xl text-sm font-semibold text-gray-400 bg-white/[0.04] border border-white/[0.07] hover:bg-white/[0.07] transition-colors"
@@ -2036,14 +2273,42 @@ export default function DerivPage() {
                   </button>
                   <button
                     onClick={() => {
+                      // Apply recommended settings for this strategy
+                      const id = strategyModal;
+                      if (id === "bouncex") {
+                        setHybridMarket("R_75"); setHybridDuration(15);
+                        setHybridHigherStake("1"); setHybridLowerStake("1");
+                        setHybridHigherOffset(0.07); setHybridLowerOffset(0.07);
+                        setHybridHalfBarrier(false);
+                      } else if (id === "shield") {
+                        setShieldMarket("R_25"); setShieldDuration(15);
+                        setShieldStake("1"); setShieldBarrierOffset(0.05);
+                        setShieldRecovery(false);
+                      } else if (id === "differs") {
+                        setDiffersSymbol("R_25"); setDiffersStake("0.35");
+                        setDiffersAutoMinConf(65);
+                      } else if (id === "snipex") {
+                        setTradexSymbol("R_25"); setTradexStake("0.50");
+                        setTradexType("DIGITDIFF");
+                      } else if (id === "edgex") {
+                        setMillxSymbol("R_50"); setMillxStake("0.50");
+                        setMillxBarrier("0"); setMillxType("DIGITOVER");
+                      } else if (id === "accux") {
+                        setAccumSymbol("1HZ10V"); setAccumGrowth(0.01);
+                        setAccumStake("1"); setAccumTpEnabled(true);
+                      } else if (id === "scalp") {
+                        setScalpSymbol("R_10"); setScalpStake("0.35");
+                        setScalpCount(10); setScalpInterval(2);
+                      }
                       setActiveStrategy(strategyModal);
                       setStrategyToggles(p => ({ ...p, [strategyModal]: true }));
                       setStrategyModal(null);
+                      showToast(`${strat.name} opened with recommended settings applied.`, "success");
                     }}
                     className="flex-1 py-2.5 rounded-xl text-sm font-bold text-white transition-all hover:opacity-90 active:scale-[0.98]"
                     style={{ background: `linear-gradient(135deg, ${info.color}cc, ${info.color})` }}
                   >
-                    Open {strat.name}
+                    Apply &amp; Open {strat.name}
                   </button>
                 </div>
               </motion.div>
