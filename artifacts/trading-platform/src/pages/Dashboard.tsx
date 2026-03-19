@@ -427,6 +427,14 @@ export default function Dashboard() {
           </motion.div>
         )}
 
+      {/* ── Credit ───────────────────────────────────────────────────────────── */}
+      <div className="mt-8 pb-6 text-center">
+        <p className="text-[11px] text-gray-700 tracking-wide">
+          Created &amp; funded by{" "}
+          <span className="font-semibold bg-gradient-to-r from-violet-400 to-amber-400 bg-clip-text text-transparent">Dean &amp; Aaron</span>
+        </p>
+      </div>
+
       </div>
     </Layout>
   );
