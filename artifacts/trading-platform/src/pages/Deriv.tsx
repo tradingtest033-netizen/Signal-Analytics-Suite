@@ -1014,6 +1014,7 @@ export default function DerivPage() {
   // ── Risk Limits
   const [riskMaxLoss,  setRiskMaxLoss]  = useState(10);
   const [riskStopped,  setRiskStopped]  = useState(false);
+  const riskStoppedRef = useRef(false); // always-current — readable inside async loops
   const [riskEditOpen, setRiskEditOpen] = useState(false);
   const [showRiskOnboard,   setShowRiskOnboard]   = useState(false);
   const [riskOnboardInput,  setRiskOnboardInput]  = useState("10");
@@ -1403,6 +1404,7 @@ export default function DerivPage() {
   // Keep Shield refs current so async loops always read live values
   useEffect(() => { shieldConfRef.current    = shieldConf;        }, [shieldConf]);
   useEffect(() => { shieldMinConfRef.current = shieldAutoMinConf; }, [shieldAutoMinConf]);
+  useEffect(() => { riskStoppedRef.current  = riskStopped;        }, [riskStopped]);
 
   // ── BounceX auto-trade (respects count limit)
   useEffect(() => { hybridAutoRef.current = hybridAutoEnabled; }, [hybridAutoEnabled]);
@@ -2025,7 +2027,7 @@ export default function DerivPage() {
   useEffect(() => { hybridDurationRef.current   = hybridDuration;   }, [hybridDuration]);
 
   const runFusionAuto = useCallback(async () => {
-    if (fusionAutoRunningRef.current || deriv.status !== "authorized" || riskStopped) return;
+    if (fusionAutoRunningRef.current || deriv.status !== "authorized" || riskStoppedRef.current) return;
     fusionAutoRunningRef.current = true;
     setFusionAutoRunning(true);
     setFusionAutoWaiting(false);
@@ -2036,6 +2038,8 @@ export default function DerivPage() {
     const minConf = hybridAutoMinConf;
     setFusionAutoProgress({ done: 0, total });
 
+    const shouldStop = () => fusionAutoStopRef.current || riskStoppedRef.current;
+
     // ── Wait until confidence ≥ minConf (max 90 s) ──────────────────────────
     const waitForConf = (): Promise<boolean> =>
       new Promise(resolve => {
@@ -2043,7 +2047,7 @@ export default function DerivPage() {
         setFusionAutoWaiting(true);
         const start = Date.now();
         const id = setInterval(() => {
-          if (fusionAutoStopRef.current) { clearInterval(id); setFusionAutoWaiting(false); resolve(false); return; }
+          if (shouldStop()) { clearInterval(id); setFusionAutoWaiting(false); resolve(false); return; }
           if (hybridConfidenceRef.current >= minConf || Date.now() - start > 90_000) {
             clearInterval(id);
             setFusionAutoWaiting(false);
@@ -2055,12 +2059,12 @@ export default function DerivPage() {
     // ── Wait for trade duration + 2 s buffer so it fully settles ────────────
     const waitForSettlement = (): Promise<void> =>
       new Promise(resolve => {
-        const secs = hybridDurationRef.current + 2; // duration + small buffer
+        const secs = hybridDurationRef.current + 2;
         let remaining = secs;
         setFusionAutoSettling(true);
         setFusionAutoCountdown(remaining);
         const id = setInterval(() => {
-          if (fusionAutoStopRef.current) { clearInterval(id); setFusionAutoSettling(false); setFusionAutoCountdown(0); resolve(); return; }
+          if (shouldStop()) { clearInterval(id); setFusionAutoSettling(false); setFusionAutoCountdown(0); resolve(); return; }
           remaining -= 1;
           setFusionAutoCountdown(Math.max(0, remaining));
           if (remaining <= 0) { clearInterval(id); setFusionAutoSettling(false); setFusionAutoCountdown(0); resolve(); }
@@ -2069,16 +2073,13 @@ export default function DerivPage() {
 
     let fired = 0;
     for (let i = 0; i < total; i++) {
-      if (fusionAutoStopRef.current || riskStopped) break;
-      // 1. Wait for confidence before firing
+      if (shouldStop()) break;
       const ready = await waitForConf();
-      if (!ready || fusionAutoStopRef.current) break;
-      // 2. Place the trade
+      if (!ready || shouldStop()) break;
       await buyHybridBothRef.current();
       fired = i + 1;
       setFusionAutoProgress({ done: fired, total });
       showToast(`Fusion auto ${fired}/${total} placed — settling…`);
-      // 3. Wait for it to expire before next trade
       if (i < total - 1) await waitForSettlement();
     }
     fusionAutoRunningRef.current = false;
@@ -2087,7 +2088,7 @@ export default function DerivPage() {
     setFusionAutoSettling(false);
     setFusionAutoCountdown(0);
     showToast(`✓ Fusion auto complete — ${fired}/${total} trades placed`);
-  }, [fusionAutoRounds, hybridAutoMinConf, riskStopped, deriv.status]);
+  }, [fusionAutoRounds, hybridAutoMinConf, deriv.status]); // riskStopped read via ref — no stale closure
 
   const isAuth     = deriv.status === "authorized";
   const connColor  = { authorized: "text-emerald-400", connecting: "text-amber-400", error: "text-red-400", disconnected: "text-gray-500", connected: "text-amber-400" }[deriv.status] || "text-gray-500";

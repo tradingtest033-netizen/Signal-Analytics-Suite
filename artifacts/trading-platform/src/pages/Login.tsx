@@ -176,7 +176,7 @@ export default function LoginPage() {
         </div>
 
         {/* ── Platform Account Card ── */}
-        <div className="bg-white/[0.03] border border-white/[0.08] rounded-3xl p-6 backdrop-blur-xl shadow-2xl shadow-black/40 mb-4">
+        <form onSubmit={e => { e.preventDefault(); handleAccountSave(); }} className="bg-white/[0.03] border border-white/[0.08] rounded-3xl p-6 backdrop-blur-xl shadow-2xl shadow-black/40 mb-4">
           <div className="flex items-center gap-2 mb-4">
             <div className="w-7 h-7 rounded-xl bg-violet-500/15 flex items-center justify-center">
               <UserCheck size={14} className="text-violet-400" />
@@ -279,7 +279,7 @@ export default function LoginPage() {
               </button>
             )}
           </div>
-        </div>
+        </form>
 
         {/* ── Deriv API Tokens Card ── */}
         <div className="bg-white/[0.03] border border-white/[0.08] rounded-3xl p-7 backdrop-blur-xl shadow-2xl shadow-black/40 space-y-5">

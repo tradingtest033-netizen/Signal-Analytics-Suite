@@ -9,6 +9,10 @@ import Dashboard from "./pages/Dashboard";
 import DerivPage from "./pages/Deriv";
 import SettingsPage from "./pages/Settings";
 import LoginPage from "./pages/Login";
+import MarketsPage from "./pages/Markets";
+import SignalsPage from "./pages/Signals";
+import BacktestPage from "./pages/Backtest";
+import PerformancePage from "./pages/Performance";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -43,6 +47,18 @@ function Router() {
       </Route>
       <Route path="/settings">
         {() => <AuthGuard><SettingsPage /></AuthGuard>}
+      </Route>
+      <Route path="/markets">
+        {() => <AuthGuard><MarketsPage /></AuthGuard>}
+      </Route>
+      <Route path="/signals">
+        {() => <AuthGuard><SignalsPage /></AuthGuard>}
+      </Route>
+      <Route path="/backtest">
+        {() => <AuthGuard><BacktestPage /></AuthGuard>}
+      </Route>
+      <Route path="/performance">
+        {() => <AuthGuard><PerformancePage /></AuthGuard>}
       </Route>
       <Route component={NotFound} />
     </Switch>
